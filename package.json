@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build:frontend": "tsc && vite build",
+    "build": "node scripts/publish.mjs",
+    "build:publish": "node scripts/publish.mjs",
+    "publish": "node scripts/publish.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },
