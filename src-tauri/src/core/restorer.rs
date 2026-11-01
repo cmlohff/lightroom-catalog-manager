@@ -1,0 +1,271 @@
+use crate::core::integrity::verify_database_integrity;
+use crate::core::process::{is_catalog_locked, is_lightroom_running};
+use crate::models::{ProgressEvent, RestoreReport};
+use chrono::Local;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+pub fn execute_restore<F>(
+    backup_file_path_str: &str,
+    catalog_dir_str: &str,
+    enforce_process_check: bool,
+    progress_callback: F,
+) -> Result<RestoreReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    let backup_path = Path::new(backup_file_path_str);
+    if !backup_path.exists() {
+        return Err(format!("Backup archive does not exist: {:?}", backup_path));
+    }
+
+    let catalog_dir = Path::new(catalog_dir_str);
+    if !catalog_dir.exists() {
+        return Err(format!("Target catalog directory does not exist: {:?}", catalog_dir));
+    }
+
+    // 1. Process & Lock Validation
+    if enforce_process_check && is_lightroom_running() {
+        return Err("Adobe Lightroom is currently running. Please close Lightroom before restoring a catalog.".to_string());
+    }
+
+    // Extract catalog stem from backup filename or catalog directory
+    let catalog_dir_name = catalog_dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "Invalid catalog directory name".to_string())?;
+
+    if is_catalog_locked(catalog_dir, catalog_dir_name) {
+        return Err(format!(
+            "Catalog in {:?} has an active .lock file. Ensure Lightroom has exited cleanly.",
+            catalog_dir
+        ));
+    }
+
+    // 2. Archive BLAKE3 Verification (if sidecar present)
+    let sidecar_path = PathBuf::from(format!("{}.blake3", backup_file_path_str));
+    if sidecar_path.exists() {
+        progress_callback(ProgressEvent {
+            phase: "VerifyingArchive".to_string(),
+            bytes_processed: 0,
+            total_bytes: 0,
+            rate_mb_s: 0.0,
+            message: "Verifying backup archive checksum against BLAKE3 sidecar...".to_string(),
+        });
+
+        if let Ok(expected_raw) = fs::read_to_string(&sidecar_path) {
+            let expected_hash = expected_raw
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .trim();
+            if !expected_hash.is_empty() {
+                let mut hasher = blake3::Hasher::new();
+                let mut f = File::open(backup_path).map_err(|e| e.to_string())?;
+                let mut buf = [0u8; 64 * 1024];
+                loop {
+                    let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+                    if n == 0 {
+                        break;
+                    }
+                    hasher.update(&buf[..n]);
+                }
+                let actual_hash = hasher.finalize().to_hex().to_string();
+                if actual_hash != expected_hash {
+                    return Err(format!(
+                        "Backup archive BLAKE3 checksum mismatch! File may be damaged or truncated.\nExpected: {}\nActual:   {}",
+                        expected_hash, actual_hash
+                    ));
+                }
+            }
+        }
+    }
+
+    // 3. Staging Extraction
+    let temp_staging_dir = catalog_dir.join(format!(".tmp_restore_{}", uuid_v4()));
+    fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
+
+    progress_callback(ProgressEvent {
+        phase: "Extracting".to_string(),
+        bytes_processed: 0,
+        total_bytes: 0,
+        rate_mb_s: 0.0,
+        message: "Decompressing and unpacking archive into staging area...".to_string(),
+    });
+
+    let extract_result = (|| -> Result<Vec<PathBuf>, String> {
+        let archive_file = File::open(backup_path)
+            .map_err(|e| format!("Failed to open backup file: {}", e))?;
+        let zstd_decoder = zstd::stream::Decoder::new(archive_file)
+            .map_err(|e| format!("Failed to initialize zstd decoder: {}", e))?;
+        let mut tar_archive = tar::Archive::new(zstd_decoder);
+
+        tar_archive
+            .unpack(&temp_staging_dir)
+            .map_err(|e| format!("Failed to extract tar archive: {}", e))?;
+
+        let mut extracted_files = Vec::new();
+        let catalog_staging = temp_staging_dir.join("catalog");
+        if catalog_staging.is_dir() {
+            for entry in fs::read_dir(&catalog_staging).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                extracted_files.push(entry.path());
+            }
+        }
+        Ok(extracted_files)
+    })();
+
+    let extracted_files = match extract_result {
+        Ok(files) => files,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&temp_staging_dir);
+            return Err(format!("Extraction failed: {}", e));
+        }
+    };
+
+    // 4. Verify SQLite Integrity on Staged Files
+    progress_callback(ProgressEvent {
+        phase: "CheckingIntegrity".to_string(),
+        bytes_processed: 0,
+        total_bytes: 0,
+        rate_mb_s: 0.0,
+        message: "Validating SQLite database integrity of restored files...".to_string(),
+    });
+
+    let mut staged_lrcat: Option<PathBuf> = None;
+    for file in &extracted_files {
+        if let Some(ext) = file.extension() {
+            if ext.eq_ignore_ascii_case("lrcat") {
+                staged_lrcat = Some(file.clone());
+                if let Err(e) = verify_database_integrity(file) {
+                    let _ = fs::remove_dir_all(&temp_staging_dir);
+                    return Err(format!("Extracted .lrcat failed integrity check: {}", e));
+                }
+            } else if ext.eq_ignore_ascii_case("lrcat-data") {
+                if let Err(e) = verify_database_integrity(file) {
+                    let _ = fs::remove_dir_all(&temp_staging_dir);
+                    return Err(format!("Extracted .lrcat-data failed integrity check: {}", e));
+                }
+            }
+        }
+    }
+
+    let staged_lrcat_path = match staged_lrcat {
+        Some(p) => p,
+        None => {
+            let _ = fs::remove_dir_all(&temp_staging_dir);
+            return Err("No .lrcat file found inside the extracted backup archive!".to_string());
+        }
+    };
+
+    let target_catalog_name = staged_lrcat_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(catalog_dir_name);
+
+    // 5. Surgical In-Place Quarantine
+    // We rename ONLY the live database files, leaving Previews.lrdata and parent folder intact!
+    let timestamp_str = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let mut quarantined_paths = Vec::new();
+
+    let live_lrcat = catalog_dir.join(format!("{}.lrcat", target_catalog_name));
+    let quarantine_lrcat = catalog_dir.join(format!("{}.lrcat.quarantined_{}", target_catalog_name, timestamp_str));
+
+    if live_lrcat.exists() {
+        fs::rename(&live_lrcat, &quarantine_lrcat)
+            .map_err(|e| format!("Failed to quarantine live .lrcat: {}", e))?;
+        quarantined_paths.push(quarantine_lrcat.to_string_lossy().to_string());
+    }
+
+    let live_lrcat_data = catalog_dir.join(format!("{}.lrcat-data", target_catalog_name));
+    let quarantine_lrcat_data = catalog_dir.join(format!("{}.lrcat-data.quarantined_{}", target_catalog_name, timestamp_str));
+
+    if live_lrcat_data.exists() {
+        if let Err(e) = fs::rename(&live_lrcat_data, &quarantine_lrcat_data) {
+            // Rollback lrcat
+            let _ = fs::rename(&quarantine_lrcat, &live_lrcat);
+            let _ = fs::remove_dir_all(&temp_staging_dir);
+            return Err(format!("Failed to quarantine live .lrcat-data: {}", e));
+        }
+        quarantined_paths.push(quarantine_lrcat_data.to_string_lossy().to_string());
+    }
+
+    // 6. Live File Promotion
+    progress_callback(ProgressEvent {
+        phase: "Promoting".to_string(),
+        bytes_processed: 0,
+        total_bytes: 0,
+        rate_mb_s: 0.0,
+        message: "Promoting verified database files into catalog folder...".to_string(),
+    });
+
+    let mut restored_paths = Vec::new();
+    let promote_result = (|| -> Result<(), std::io::Error> {
+        // Move staged .lrcat to live path
+        fs::rename(&staged_lrcat_path, &live_lrcat)?;
+        restored_paths.push(live_lrcat.to_string_lossy().to_string());
+
+        // Move staged .lrcat-data if present
+        let staged_data_file = temp_staging_dir.join("catalog").join(format!("{}.lrcat-data", target_catalog_name));
+        if staged_data_file.exists() {
+            fs::rename(&staged_data_file, &live_lrcat_data)?;
+            restored_paths.push(live_lrcat_data.to_string_lossy().to_string());
+        }
+
+        // Restore settings if present
+        let staged_settings = temp_staging_dir.join("settings");
+        if staged_settings.is_dir() {
+            let target_settings = catalog_dir.join("Lightroom Settings");
+            let _ = fs::create_dir_all(&target_settings);
+            // Move settings contents
+            for entry in fs::read_dir(&staged_settings)? {
+                let entry = entry?;
+                let dest = target_settings.join(entry.file_name());
+                if dest.exists() {
+                    let _ = fs::remove_file(&dest);
+                }
+                let _ = fs::rename(entry.path(), dest);
+            }
+        }
+        Ok(())
+    })();
+
+    if let Err(e) = promote_result {
+        // Automatic Rollback
+        if quarantine_lrcat.exists() {
+            let _ = fs::rename(&quarantine_lrcat, &live_lrcat);
+        }
+        if quarantine_lrcat_data.exists() {
+            let _ = fs::rename(&quarantine_lrcat_data, &live_lrcat_data);
+        }
+        let _ = fs::remove_dir_all(&temp_staging_dir);
+        return Err(format!("File promotion failed: {}. Quarantined catalog rolled back cleanly.", e));
+    }
+
+    // Clean up staging directory
+    let _ = fs::remove_dir_all(&temp_staging_dir);
+
+    progress_callback(ProgressEvent {
+        phase: "Complete".to_string(),
+        bytes_processed: 0,
+        total_bytes: 0,
+        rate_mb_s: 0.0,
+        message: "Catalog successfully restored! Previews preserved in place.".to_string(),
+    });
+
+    Ok(RestoreReport {
+        catalog_name: target_catalog_name.to_string(),
+        restored_files: restored_paths,
+        quarantined_files: quarantined_paths,
+        integrity_verified: true,
+    })
+}
+
+fn uuid_v4() -> String {
+    use std::time::SystemTime;
+    let d = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    format!("{:x}{:x}", d.as_secs(), d.subsec_nanos())
+}

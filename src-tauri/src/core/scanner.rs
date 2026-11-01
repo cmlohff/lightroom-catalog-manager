@@ -1,0 +1,150 @@
+use crate::core::process::is_catalog_locked;
+use crate::core::retention::clean_orphaned_tmp_files;
+use crate::models::CatalogInfo;
+use chrono::{DateTime, Local};
+use std::fs;
+use std::path::Path;
+use walkdir::WalkDir;
+
+pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<Vec<CatalogInfo>, String> {
+    if !root_dir.exists() {
+        return Ok(Vec::new());
+    }
+
+    let mut catalogs = Vec::new();
+
+    // Scan up to depth 3 to find catalog directories
+    for entry in WalkDir::new(root_dir)
+        .max_depth(3)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if entry.file_type().is_file() {
+            let path = entry.path();
+            if let Some(ext) = path.extension() {
+                if ext.eq_ignore_ascii_case("lrcat") {
+                    if let Some(catalog_dir) = path.parent() {
+                        let catalog_stem = path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or_default()
+                            .to_string();
+
+                        if catalog_stem.is_empty() {
+                            continue;
+                        }
+
+                        // Avoid processing backups as active catalogs
+                        let path_str = path.to_string_lossy();
+                        if path_str.contains(r"\Backups\") || path_str.contains("/Backups/") {
+                            continue;
+                        }
+
+                        let lrcat_size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                        let last_mod_dt = entry
+                            .metadata()
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .map(|t| {
+                                let dt: DateTime<Local> = t.into();
+                                dt.format("%Y-%m-%d %H:%M:%S").to_string()
+                            })
+                            .unwrap_or_else(|| "Unknown".to_string());
+
+                        // Measure lrcat-data size
+                        let lrcat_data_path = catalog_dir.join(format!("{}.lrcat-data", catalog_stem));
+                        let lrcat_data_size_bytes = if lrcat_data_path.exists() {
+                            fs::metadata(&lrcat_data_path).map(|m| m.len()).unwrap_or(0)
+                        } else {
+                            0
+                        };
+
+                        // Measure preview cache sizes on disk
+                        let mut preview_size_bytes = 0;
+                        for dir_entry in fs::read_dir(catalog_dir).into_iter().flatten().flatten() {
+                            let p = dir_entry.path();
+                            if p.is_dir() {
+                                if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                                    if name.ends_with(".lrdata") {
+                                        for f in WalkDir::new(&p).into_iter().filter_map(|e| e.ok()) {
+                                            if f.file_type().is_file() {
+                                                if let Ok(m) = f.metadata() {
+                                                    preview_size_bytes += m.len();
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        let has_local_presets = catalog_dir.join("Lightroom Settings").is_dir();
+                        let is_locked = is_catalog_locked(catalog_dir, &catalog_stem);
+
+                        // Count local backups
+                        let local_backups_dir = catalog_dir.join("Backups");
+                        let mut local_backup_count = 0;
+                        if local_backups_dir.exists() {
+                            clean_orphaned_tmp_files(&local_backups_dir);
+                            if let Ok(entries) = fs::read_dir(&local_backups_dir) {
+                                for b in entries.flatten() {
+                                    if let Some(fname) = b.file_name().to_str() {
+                                        if fname.starts_with(&catalog_stem) && fname.ends_with(".tar.zst") {
+                                            local_backup_count += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Count NAS backups
+                        let nas_catalog_dir = nas_target_root.join(&catalog_stem);
+                        let mut nas_backup_count = 0;
+                        if nas_catalog_dir.exists() {
+                            clean_orphaned_tmp_files(&nas_catalog_dir);
+                            if let Ok(entries) = fs::read_dir(&nas_catalog_dir) {
+                                for b in entries.flatten() {
+                                    if let Some(fname) = b.file_name().to_str() {
+                                        if fname.starts_with(&catalog_stem) && fname.ends_with(".tar.zst") {
+                                            nas_backup_count += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Check for quarantined files
+                        let mut quarantined_files_exist = false;
+                        if let Ok(entries) = fs::read_dir(catalog_dir) {
+                            for e in entries.flatten() {
+                                if let Some(fname) = e.file_name().to_str() {
+                                    if fname.contains(".quarantined_") {
+                                        quarantined_files_exist = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        catalogs.push(CatalogInfo {
+                            catalog_dir: catalog_dir.to_string_lossy().to_string(),
+                            catalog_name: catalog_stem,
+                            lrcat_file_path: path.to_string_lossy().to_string(),
+                            lrcat_size_bytes,
+                            lrcat_data_size_bytes,
+                            preview_size_bytes,
+                            has_local_presets,
+                            is_locked,
+                            local_backup_count,
+                            nas_backup_count,
+                            quarantined_files_exist,
+                            last_modified: last_mod_dt,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(catalogs)
+}

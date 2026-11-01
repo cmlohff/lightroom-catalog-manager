@@ -1,0 +1,326 @@
+import React, { useState } from "react";
+import {
+  Archive,
+  CheckCircle2,
+  Clock,
+  X,
+  AlertTriangle,
+} from "lucide-react";
+import { CatalogInfo, ProgressEvent, SnapshotReport } from "../types";
+import { api } from "../services/ipc";
+
+interface SnapshotModalProps {
+  catalog: CatalogInfo | null;
+  nasReachable: boolean;
+  nasPath: string;
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+export const SnapshotModal: React.FC<SnapshotModalProps> = ({
+  catalog,
+  nasReachable,
+  nasPath,
+  onClose,
+  onSuccess,
+}) => {
+  const [replicateToNas, setReplicateToNas] = useState(nasReachable);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<ProgressEvent | null>(null);
+  const [report, setReport] = useState<SnapshotReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!catalog) return null;
+
+  const handleStartSnapshot = async () => {
+    setRunning(true);
+    setError(null);
+    setReport(null);
+
+    try {
+      const result = await api.createSnapshot(
+        {
+          catalog_dir: catalog.catalog_dir,
+          replicate_to_nas: replicateToNas,
+        },
+        (ev) => {
+          setProgress(ev);
+        }
+      );
+      setReport(result);
+      onSuccess();
+    } catch (err: any) {
+      setError(typeof err === "string" ? err : err.message || "Snapshot failed");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const formatBytes = (bytes: number) => {
+    if (bytes === 0) return "0 B";
+    const k = 1024;
+    const sizes = ["B", "KB", "MB", "GB", "TB"];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
+  };
+
+  const getPhaseIndex = (phase?: string) => {
+    switch (phase) {
+      case "CheckingIntegrity":
+        return 1;
+      case "Compacting":
+        return 2;
+      case "Compressing":
+        return 3;
+      case "LocalComplete":
+      case "ReplicatingToNAS":
+        return 4;
+      case "Complete":
+        return 5;
+      default:
+        return 0;
+    }
+  };
+
+  const currentPhaseIdx = getPhaseIndex(progress?.phase);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col">
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2 rounded-lg bg-brand-emerald/10 text-brand-emerald border border-brand-emerald/30">
+              <Archive className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-semibold text-base text-white">Create Verified Snapshot</h2>
+              <p className="text-xs text-gray-400 font-mono">{catalog.catalog_name}</p>
+            </div>
+          </div>
+          {!running && (
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+
+        {/* Body */}
+        <div className="p-6 space-y-5">
+          {!report && !error && (
+            <>
+              {/* Pre-flight Info */}
+              <div className="space-y-3">
+                <p className="text-sm text-gray-300">
+                  This snapshot runs a read-only SQLite integrity check, compacts database pages, and streams a
+                  compressed Zstandard archive with a BLAKE3 verification sidecar.
+                </p>
+
+                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border space-y-2 text-xs">
+                  <div className="flex justify-between text-gray-300">
+                    <span className="text-gray-400">Database Core:</span>
+                    <span className="font-mono text-white">
+                      {formatBytes(catalog.lrcat_size_bytes + catalog.lrcat_data_size_bytes)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-gray-300">
+                    <span className="text-gray-400">Preview Caches:</span>
+                    <span className="font-mono text-brand-emerald">
+                      {formatBytes(catalog.preview_size_bytes)} (Excluded)
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-gray-300">
+                    <span className="text-gray-400">Destination:</span>
+                    <span className="font-mono text-gray-300 truncate max-w-xs">
+                      {catalog.catalog_dir}\Backups\
+                    </span>
+                  </div>
+                </div>
+
+                {/* NAS Replication Checkbox */}
+                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
+                  <input
+                    type="checkbox"
+                    id="replicateToNas"
+                    checked={replicateToNas}
+                    disabled={running || !nasReachable}
+                    onChange={(e) => setReplicateToNas(e.target.checked)}
+                    className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
+                  />
+                  <div className="text-xs">
+                    <label htmlFor="replicateToNas" className="font-semibold text-white block cursor-pointer">
+                      Replicate to NAS Target ({nasPath})
+                    </label>
+                    <span className="text-gray-400">
+                      {nasReachable
+                        ? "Copies completed archive over SMB/UNC share with atomic temporary staging."
+                        : "NAS target is currently offline. You can still create a local backup."}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Progress Stepper & Bar */}
+              {running && (
+                <div className="space-y-4 pt-2">
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs text-gray-300">
+                      <span className="font-medium text-brand-blue flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 animate-spin" />
+                        {progress?.message || "Preparing snapshot..."}
+                      </span>
+                      {progress?.rate_mb_s ? (
+                        <span className="font-mono text-gray-400">{progress.rate_mb_s.toFixed(1)} MB/s</span>
+                      ) : null}
+                    </div>
+
+                    <div className="w-full h-2 rounded-full bg-surface-dark border border-surface-border overflow-hidden">
+                      <div
+                        className="h-full bg-brand-emerald transition-all duration-300"
+                        style={{
+                          width: `${
+                            currentPhaseIdx >= 5
+                              ? 100
+                              : currentPhaseIdx === 4
+                              ? 80
+                              : currentPhaseIdx === 3
+                              ? 60
+                              : currentPhaseIdx === 2
+                              ? 35
+                              : 15
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Phases Checklist */}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 1 ? "text-white" : "text-gray-500"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 1 ? "text-brand-emerald" : "text-gray-600"}`} />
+                      <span>1. SQLite Integrity Check</span>
+                    </div>
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 2 ? "text-white" : "text-gray-500"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 2 ? "text-brand-emerald" : "text-gray-600"}`} />
+                      <span>2. Page Compaction</span>
+                    </div>
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 3 ? "text-white" : "text-gray-500"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 3 ? "text-brand-emerald" : "text-gray-600"}`} />
+                      <span>3. Zstd Streaming</span>
+                    </div>
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 4 ? "text-white" : "text-gray-500"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 4 ? "text-brand-emerald" : "text-gray-600"}`} />
+                      <span>4. Local & NAS Commit</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Success Report */}
+          {report && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-white flex items-start space-x-3">
+                <CheckCircle2 className="w-6 h-6 text-brand-emerald flex-shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="font-semibold text-sm">Snapshot Created Successfully</h3>
+                  <p className="text-xs text-gray-300 mt-0.5">
+                    Completed in {report.duration_seconds.toFixed(1)}s with verified database integrity.
+                  </p>
+                </div>
+              </div>
+
+              {report.warning && (
+                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                  <span>{report.warning}</span>
+                </div>
+              )}
+
+              <div className="p-4 rounded-xl bg-surface-dark border border-surface-border space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-gray-400">Compressed Archive:</span>
+                  <span className="font-mono text-white font-semibold">
+                    {formatBytes(report.compressed_bytes)} (
+                    <span className="text-brand-emerald">
+                      {((1 - report.compression_ratio) * 100).toFixed(0)}% smaller
+                    </span>
+                    )
+                  </span>
+                </div>
+
+                <div className="flex justify-between">
+                  <span className="text-gray-400">BLAKE3 Checksum:</span>
+                  <span className="font-mono text-gray-300 truncate max-w-xs" title={report.blake3_hash}>
+                    {report.blake3_hash.slice(0, 16)}...
+                  </span>
+                </div>
+
+                <div className="flex justify-between pt-2 border-t border-surface-border/60">
+                  <span className="text-gray-400">Local Archive:</span>
+                  <span className="font-mono text-gray-300 truncate max-w-xs" title={report.local_backup_path}>
+                    {report.local_backup_path}
+                  </span>
+                </div>
+
+                {report.nas_backup_path && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-400">NAS SMB Copy:</span>
+                    <span className="font-mono text-brand-emerald truncate max-w-xs" title={report.nas_backup_path}>
+                      {report.nas_backup_path}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Error Message */}
+          {error && (
+            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-white space-y-2">
+              <div className="flex items-center space-x-2 text-brand-alert">
+                <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+                <h3 className="font-semibold text-sm">Snapshot Aborted</h3>
+              </div>
+              <p className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{error}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end space-x-3">
+          {report || error ? (
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
+            >
+              Done
+            </button>
+          ) : (
+            <>
+              <button
+                onClick={onClose}
+                disabled={running}
+                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleStartSnapshot}
+                disabled={running}
+                className="px-5 py-2 rounded-lg bg-brand-emerald hover:bg-brand-emerald/90 text-black text-xs font-semibold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {running ? <Clock className="w-3.5 h-3.5 animate-spin" /> : <Archive className="w-3.5 h-3.5" />}
+                {running ? "Creating..." : "Start Snapshot"}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

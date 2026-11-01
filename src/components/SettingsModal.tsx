@@ -1,0 +1,207 @@
+import React, { useState } from "react";
+import { X, Settings, Folder, Server, Sliders, Save, RotateCcw } from "lucide-react";
+import { AppSettings } from "../types";
+import { api } from "../services/ipc";
+
+interface SettingsModalProps {
+  settings: AppSettings;
+  onClose: () => void;
+  onSave: (newSettings: AppSettings) => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  settings: initialSettings,
+  onClose,
+  onSave,
+}) => {
+  const [settings, setSettings] = useState<AppSettings>(initialSettings);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.updateSettings(settings);
+      onSave(settings);
+      onClose();
+    } catch (err: any) {
+      setError(typeof err === "string" ? err : err.message || "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetDefaults = () => {
+    setSettings({
+      scan_root: "C:\\Lightroom Catalogs",
+      nas_target_path: "Z:\\Photos\\_lightroom-catalog-backups",
+      retention_count: 3,
+      zstd_compression_level: 3,
+      auto_prune_after_snapshot: true,
+      dark_mode: true,
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col">
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
+          <div className="flex items-center space-x-2.5">
+            <div className="p-2 rounded-lg bg-surface-dark border border-surface-border text-gray-300">
+              <Settings className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-semibold text-base text-white">Application Settings</h2>
+              <p className="text-xs text-gray-400">Configure directories, targets, and retention policies</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-6 space-y-5 text-xs">
+          {error && (
+            <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-brand-alert">
+              {error}
+            </div>
+          )}
+
+          {/* Local Scan Root */}
+          <div className="space-y-1.5">
+            <label className="font-semibold text-gray-300 flex items-center gap-1.5">
+              <Folder className="w-3.5 h-3.5 text-brand-blue" />
+              Default Catalog Directory (Local Scan Root)
+            </label>
+            <input
+              type="text"
+              value={settings.scan_root}
+              onChange={(e) => setSettings({ ...settings, scan_root: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white font-mono focus:outline-none focus:border-brand-blue"
+              placeholder="e.g. C:\Lightroom Catalogs"
+            />
+            <p className="text-[11px] text-gray-400">
+              The root folder scanned for active catalog folders containing <code className="text-gray-300">*.lrcat</code>.
+            </p>
+          </div>
+
+          {/* NAS Target Path */}
+          <div className="space-y-1.5">
+            <label className="font-semibold text-gray-300 flex items-center gap-1.5">
+              <Server className="w-3.5 h-3.5 text-brand-emerald" />
+              NAS Backup Target Path (SMB Mapped Drive or UNC Share)
+            </label>
+            <input
+              type="text"
+              value={settings.nas_target_path}
+              onChange={(e) => setSettings({ ...settings, nas_target_path: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white font-mono focus:outline-none focus:border-brand-blue"
+              placeholder="e.g. Z:\Photos\_lightroom-catalog-backups or \\truenas\Photos\..."
+            />
+            <p className="text-[11px] text-gray-400">
+              Supports Windows drive letters (<code className="text-gray-300">Z:\...</code>) or direct UNC paths (<code className="text-gray-300">\\server\share\...</code>).
+            </p>
+          </div>
+
+          {/* Retention Count Limit */}
+          <div className="space-y-1.5">
+            <label className="font-semibold text-gray-300 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-brand-amber" />
+                Retention Policy: Keep Latest Copies per Catalog
+              </span>
+              <span className="font-mono text-white font-bold">{settings.retention_count} backups</span>
+            </label>
+            <input
+              type="range"
+              min="1"
+              max="10"
+              value={settings.retention_count}
+              onChange={(e) => setSettings({ ...settings, retention_count: parseInt(e.target.value) || 3 })}
+              className="w-full accent-brand-emerald cursor-pointer"
+            />
+            <div className="flex justify-between text-[11px] text-gray-500">
+              <span>1 backup</span>
+              <span>3 (Default)</span>
+              <span>10 backups</span>
+            </div>
+          </div>
+
+          {/* Zstandard Compression Level */}
+          <div className="space-y-1.5">
+            <label className="font-semibold text-gray-300 flex items-center justify-between">
+              <span>Zstandard Compression Level</span>
+              <span className="font-mono text-white font-bold">Level {settings.zstd_compression_level}</span>
+            </label>
+            <input
+              type="range"
+              min="1"
+              max="9"
+              value={settings.zstd_compression_level}
+              onChange={(e) => setSettings({ ...settings, zstd_compression_level: parseInt(e.target.value) || 3 })}
+              className="w-full accent-brand-blue cursor-pointer"
+            />
+            <div className="flex justify-between text-[11px] text-gray-500">
+              <span>Level 1 (Fastest)</span>
+              <span>Level 3 (Default Balance)</span>
+              <span>Level 9 (High Ratio)</span>
+            </div>
+          </div>
+
+          {/* Auto-Prune Checkbox */}
+          <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
+            <input
+              type="checkbox"
+              id="autoPrune"
+              checked={settings.auto_prune_after_snapshot}
+              onChange={(e) => setSettings({ ...settings, auto_prune_after_snapshot: e.target.checked })}
+              className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
+            />
+            <div>
+              <label htmlFor="autoPrune" className="font-semibold text-white block cursor-pointer">
+                Automatically prune expired backups after each snapshot
+              </label>
+              <p className="text-[11px] text-gray-400">
+                When enabled, local and NAS backups exceeding your retention limit ({settings.retention_count}) will be automatically cleaned up.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-between">
+          <button
+            onClick={handleResetDefaults}
+            className="text-gray-400 hover:text-white text-xs flex items-center gap-1 transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset to Defaults
+          </button>
+
+          <div className="flex items-center space-x-3">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="px-5 py-2 rounded-lg bg-brand-emerald hover:bg-brand-emerald/90 text-black text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {saving ? "Saving..." : "Save Settings"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
