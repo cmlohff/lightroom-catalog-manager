@@ -122,12 +122,24 @@ pub fn delete_quarantined_files(file_paths: &[String]) -> Result<PruneReport, St
 
     for path_str in file_paths {
         let path = PathBuf::from(path_str);
-        if path.exists() {
-            if path.to_string_lossy().contains(".quarantined_") {
+        if path.exists() && path.to_string_lossy().contains(".quarantined_") {
+            if path.is_file() {
                 if let Ok(m) = fs::metadata(&path) {
                     freed += m.len();
                 }
                 if fs::remove_file(&path).is_ok() {
+                    deleted.push(path_str.clone());
+                }
+            } else if path.is_dir() {
+                let dir_size: u64 = walkdir::WalkDir::new(&path)
+                    .into_iter()
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.file_type().is_file())
+                    .filter_map(|e| e.metadata().ok())
+                    .map(|m| m.len())
+                    .sum();
+                if fs::remove_dir_all(&path).is_ok() {
+                    freed += dir_size;
                     deleted.push(path_str.clone());
                 }
             }

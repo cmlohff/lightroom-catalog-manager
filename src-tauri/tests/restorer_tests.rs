@@ -77,3 +77,59 @@ fn test_restorer_surgical_in_place_quarantine_and_preview_preservation() {
     let preview_contents = fs::read(&thumb_file).unwrap();
     assert_eq!(preview_contents, b"untouched_preview_data");
 }
+
+#[test]
+fn test_restorer_with_directory_lrcat_data() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("Masks-Catalog");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    // 1. Primary .lrcat
+    let lrcat_path = catalog_dir.join("Masks-Catalog.lrcat");
+    let conn = Connection::open(&lrcat_path).unwrap();
+    conn.execute("CREATE TABLE photos (id INTEGER, path TEXT);", []).unwrap();
+    conn.execute("INSERT INTO photos VALUES (1, 'DSC_1234.ARW');", []).unwrap();
+    drop(conn);
+
+    // 2. Directory .lrcat-data with blobs
+    let lrcat_data_dir = catalog_dir.join("Masks-Catalog.lrcat-data");
+    fs::create_dir_all(&lrcat_data_dir).unwrap();
+    let blob_file = lrcat_data_dir.join("000100.blob");
+    fs::write(&blob_file, b"original_mask_blob").unwrap();
+
+    // 3. Create snapshot
+    let nas_dir = dir.path().join("MockNAS");
+    let snap_res = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        false,
+        nas_dir.to_str().unwrap(),
+        1,
+        false,
+        |_| {},
+    );
+    assert!(snap_res.is_ok());
+    let snap_report = snap_res.unwrap();
+
+    // 4. Corrupt original .lrcat and modify .lrcat-data
+    fs::write(&lrcat_path, b"corrupted_lrcat").unwrap();
+    fs::write(&blob_file, b"corrupted_mask_blob").unwrap();
+
+    // 5. Restore
+    let restore_res = execute_restore(
+        &snap_report.local_backup_path,
+        catalog_dir.to_str().unwrap(),
+        false,
+        |_| {},
+    );
+    assert!(restore_res.is_ok(), "Restore must succeed: {:?}", restore_res.err());
+    let restore_rep = restore_res.unwrap();
+
+    // 6. Verify restored state
+    assert!(verify_database_integrity(&lrcat_path).is_ok());
+    assert!(blob_file.exists());
+    let restored_blob = fs::read(&blob_file).unwrap();
+    assert_eq!(restored_blob, b"original_mask_blob");
+
+    // Quarantined versions
+    assert!(!restore_rep.quarantined_files.is_empty());
+}

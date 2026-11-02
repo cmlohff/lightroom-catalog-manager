@@ -1,4 +1,4 @@
-use crate::core::integrity::verify_database_integrity;
+use crate::core::integrity::{is_sqlite_database, verify_database_integrity};
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
 use crate::models::{ProgressEvent, RestoreReport};
 use chrono::Local;
@@ -143,9 +143,11 @@ where
                     return Err(format!("Extracted .lrcat failed integrity check: {}", e));
                 }
             } else if ext.eq_ignore_ascii_case("lrcat-data") {
-                if let Err(e) = verify_database_integrity(file) {
-                    let _ = fs::remove_dir_all(&temp_staging_dir);
-                    return Err(format!("Extracted .lrcat-data failed integrity check: {}", e));
+                if file.is_file() && is_sqlite_database(file) {
+                    if let Err(e) = verify_database_integrity(file) {
+                        let _ = fs::remove_dir_all(&temp_staging_dir);
+                        return Err(format!("Extracted .lrcat-data failed integrity check: {}", e));
+                    }
                 }
             }
         }

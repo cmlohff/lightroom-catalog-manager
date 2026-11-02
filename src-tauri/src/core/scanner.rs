@@ -51,10 +51,22 @@ pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<
                             })
                             .unwrap_or_else(|| "Unknown".to_string());
 
-                        // Measure lrcat-data size
+                        // Measure lrcat-data size (file or directory)
                         let lrcat_data_path = catalog_dir.join(format!("{}.lrcat-data", catalog_stem));
                         let lrcat_data_size_bytes = if lrcat_data_path.exists() {
-                            fs::metadata(&lrcat_data_path).map(|m| m.len()).unwrap_or(0)
+                            if lrcat_data_path.is_file() {
+                                fs::metadata(&lrcat_data_path).map(|m| m.len()).unwrap_or(0)
+                            } else if lrcat_data_path.is_dir() {
+                                WalkDir::new(&lrcat_data_path)
+                                    .into_iter()
+                                    .filter_map(|e| e.ok())
+                                    .filter(|e| e.file_type().is_file())
+                                    .filter_map(|e| e.metadata().ok())
+                                    .map(|m| m.len())
+                                    .sum()
+                            } else {
+                                0
+                            }
                         } else {
                             0
                         };

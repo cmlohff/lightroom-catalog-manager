@@ -86,3 +86,78 @@ fn test_archiver_snapshot_and_preview_exclusion() {
     assert!(found_settings, "Archive must contain custom presets");
     assert!(!found_preview, "Archive MUST EXCLUDE preview caches (Previews.lrdata)");
 }
+
+#[test]
+fn test_archiver_snapshot_with_directory_lrcat_data() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("RocksDB-Catalog");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    // 1. Create primary .lrcat (SQLite)
+    let lrcat_path = catalog_dir.join("RocksDB-Catalog.lrcat");
+    let conn = Connection::open(&lrcat_path).unwrap();
+    conn.execute("CREATE TABLE photos (id INTEGER, path TEXT);", []).unwrap();
+    conn.execute("INSERT INTO photos VALUES (1, 'DSC_9999.ARW');", []).unwrap();
+    drop(conn);
+
+    // 2. Create .lrcat-data AS A DIRECTORY (Adobe Lightroom Classic 13.3+ RocksDB store)
+    let lrcat_data_dir = catalog_dir.join("RocksDB-Catalog.lrcat-data");
+    fs::create_dir_all(&lrcat_data_dir).unwrap();
+    fs::write(lrcat_data_dir.join("000342.blob"), b"rocksdb_blob_bytes").unwrap();
+    fs::write(lrcat_data_dir.join("000389.sst"), b"rocksdb_sstable_bytes").unwrap();
+    fs::write(lrcat_data_dir.join("CURRENT"), b"MANIFEST-000401\n").unwrap();
+
+    // 3. Create Previews.lrdata cache
+    let previews_dir = catalog_dir.join("RocksDB-Catalog Previews.lrdata");
+    fs::create_dir_all(&previews_dir).unwrap();
+    fs::write(previews_dir.join("thumb.jpg"), b"fake_preview_thumbnail_bytes").unwrap();
+
+    // 4. Execute snapshot
+    let nas_dir = dir.path().join("MockNAS");
+    let report = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        false, // replicate_to_nas
+        nas_dir.to_str().unwrap(),
+        1,     // zstd level 1
+        false, // enforce_process_check
+        |_progress| {},
+    );
+
+    assert!(report.is_ok(), "Snapshot with directory .lrcat-data must succeed: {:?}", report.err());
+    let rep = report.unwrap();
+
+    let archive_path = std::path::PathBuf::from(&rep.local_backup_path);
+    assert!(archive_path.exists(), "Archive file must exist");
+
+    // 5. Inspect TAR archive contents
+    let file = File::open(&archive_path).unwrap();
+    let decoder = zstd::stream::Decoder::new(file).unwrap();
+    let mut archive = tar::Archive::new(decoder);
+
+    let mut found_lrcat = false;
+    let mut found_data_blob = false;
+    let mut found_data_sst = false;
+    let mut found_preview = false;
+
+    for entry in archive.entries().unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().to_string();
+        if path.contains("RocksDB-Catalog.lrcat") && !path.contains("lrcat-data") {
+            found_lrcat = true;
+        }
+        if path.contains("000342.blob") {
+            found_data_blob = true;
+        }
+        if path.contains("000389.sst") {
+            found_data_sst = true;
+        }
+        if path.contains("Previews.lrdata") || path.contains("thumb.jpg") {
+            found_preview = true;
+        }
+    }
+
+    assert!(found_lrcat, "Archive must contain primary .lrcat database");
+    assert!(found_data_blob, "Archive must contain RocksDB .blob from .lrcat-data folder");
+    assert!(found_data_sst, "Archive must contain RocksDB .sst from .lrcat-data folder");
+    assert!(!found_preview, "Archive must exclude previews");
+}

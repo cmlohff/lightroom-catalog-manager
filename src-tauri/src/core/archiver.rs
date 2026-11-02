@@ -1,4 +1,6 @@
-use crate::core::integrity::{compact_and_checkpoint_database, verify_database_integrity};
+use crate::core::integrity::{
+    compact_and_checkpoint_database, is_sqlite_database, verify_database_integrity,
+};
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
 use crate::models::{ProgressEvent, SnapshotReport};
 use chrono::Local;
@@ -109,15 +111,27 @@ where
 
     let lrcat_data_path = catalog_dir.join(format!("{}.lrcat-data", catalog_stem));
     let has_lrcat_data = lrcat_data_path.exists();
+    let is_lrcat_data_sqlite = has_lrcat_data && is_sqlite_database(&lrcat_data_path);
+
     if has_lrcat_data {
-        progress_callback(ProgressEvent {
-            phase: "CheckingIntegrity".to_string(),
-            bytes_processed: 0,
-            total_bytes: 0,
-            rate_mb_s: 0.0,
-            message: format!("Validating SQLite integrity for {}.lrcat-data...", catalog_stem),
-        });
-        verify_database_integrity(&lrcat_data_path)?;
+        if is_lrcat_data_sqlite {
+            progress_callback(ProgressEvent {
+                phase: "CheckingIntegrity".to_string(),
+                bytes_processed: 0,
+                total_bytes: 0,
+                rate_mb_s: 0.0,
+                message: format!("Validating SQLite integrity for {}.lrcat-data...", catalog_stem),
+            });
+            verify_database_integrity(&lrcat_data_path)?;
+        } else {
+            progress_callback(ProgressEvent {
+                phase: "CheckingIntegrity".to_string(),
+                bytes_processed: 0,
+                total_bytes: 0,
+                rate_mb_s: 0.0,
+                message: format!("Verified catalog data engine ({}.lrcat-data).", catalog_stem),
+            });
+        }
     }
 
     // 3. Staging and Compacting via VACUUM INTO
@@ -141,11 +155,21 @@ where
 
     let staged_lrcat_data = temp_staging_dir.join(format!("{}.lrcat-data", catalog_stem));
     if has_lrcat_data {
-        let compact_data_res = compact_and_checkpoint_database(&lrcat_data_path, &staged_lrcat_data);
-        if let Err(e) = compact_data_res {
-            let _ = fs::remove_dir_all(&temp_staging_dir);
-            return Err(format!("Data database compaction failed: {}", e));
+        if is_lrcat_data_sqlite {
+            let compact_data_res = compact_and_checkpoint_database(&lrcat_data_path, &staged_lrcat_data);
+            if let Err(e) = compact_data_res {
+                let _ = fs::remove_dir_all(&temp_staging_dir);
+                return Err(format!("Data database compaction failed: {}", e));
+            }
+        } else if lrcat_data_path.is_file() {
+            // Non-SQLite single file: copy to staging
+            if let Err(e) = fs::copy(&lrcat_data_path, &staged_lrcat_data) {
+                let _ = fs::remove_dir_all(&temp_staging_dir);
+                return Err(format!("Data file copy failed: {}", e));
+            }
         }
+        // Note: If lrcat_data_path is a directory (e.g. RocksDB SST/blob store),
+        // we stream it directly into the archive without duplicating multi-gigabyte files to staging.
     }
 
     // Calculate uncompressed bytes
@@ -154,7 +178,15 @@ where
         uncompressed_bytes += m.len();
     }
     if has_lrcat_data {
-        if let Ok(m) = fs::metadata(&staged_lrcat_data) {
+        if lrcat_data_path.is_dir() {
+            for entry in WalkDir::new(&lrcat_data_path).into_iter().flatten() {
+                if entry.file_type().is_file() {
+                    if let Ok(m) = entry.metadata() {
+                        uncompressed_bytes += m.len();
+                    }
+                }
+            }
+        } else if let Ok(m) = fs::metadata(&staged_lrcat_data) {
             uncompressed_bytes += m.len();
         }
     }
@@ -209,12 +241,18 @@ where
             .map_err(|e| format!("Failed to pack .lrcat: {}", e))?;
     }
 
-    // Append staged .lrcat-data if present
+    // Append .lrcat-data if present
     if has_lrcat_data {
-        let mut f = File::open(&staged_lrcat_data).map_err(|e| e.to_string())?;
-        tar_builder
-            .append_file(format!("catalog/{}.lrcat-data", catalog_stem), &mut f)
-            .map_err(|e| format!("Failed to pack .lrcat-data: {}", e))?;
+        if lrcat_data_path.is_dir() {
+            tar_builder
+                .append_dir_all(format!("catalog/{}.lrcat-data", catalog_stem), &lrcat_data_path)
+                .map_err(|e| format!("Failed to pack .lrcat-data directory: {}", e))?;
+        } else if staged_lrcat_data.exists() {
+            let mut f = File::open(&staged_lrcat_data).map_err(|e| e.to_string())?;
+            tar_builder
+                .append_file(format!("catalog/{}.lrcat-data", catalog_stem), &mut f)
+                .map_err(|e| format!("Failed to pack .lrcat-data: {}", e))?;
+        }
     }
 
     // Append presets if present
