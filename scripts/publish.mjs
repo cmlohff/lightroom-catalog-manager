@@ -62,10 +62,14 @@ if (!skipBuild) {
   console.log('==> Skipping compilation (--no-build specified)...');
 }
 
-// 2. Identify built binaries
+// 2. Identify built binaries and target filename with version
+const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf-8'));
+const version = pkg.version || '1.0.0';
+const sourceExeName = 'lightroom-catalog-manager.exe';
+const publishedExeName = `lightroom-catalog-manager_${version}.exe`;
+
 const releaseDir = path.resolve(projectRoot, 'src-tauri', 'target', 'release');
-const exeName = 'lightroom-catalog-manager.exe';
-const sourceExe = path.join(releaseDir, exeName);
+const sourceExe = path.join(releaseDir, sourceExeName);
 
 if (!fs.existsSync(sourceExe)) {
   console.error(`\nError: Compiled executable not found at: ${sourceExe}`);
@@ -95,7 +99,7 @@ try {
 }
 
 // 4. Copy Executable
-const destExe = path.join(activeTarget, exeName);
+const destExe = path.join(activeTarget, publishedExeName);
 fs.copyFileSync(sourceExe, destExe);
 
 const stats = fs.statSync(destExe);
@@ -103,7 +107,7 @@ const sha256 = calculateSha256(destExe);
 
 // Also check for bundle installers if --bundle was requested
 const bundleDir = path.join(releaseDir, 'bundle', 'nsis');
-const publishedFiles = [{ name: exeName, path: destExe, size: stats.size, sha256 }];
+const publishedFiles = [{ name: publishedExeName, path: destExe, size: stats.size, sha256 }];
 
 if (fs.existsSync(bundleDir)) {
   const installers = fs.readdirSync(bundleDir).filter((f) => f.endsWith('.exe'));

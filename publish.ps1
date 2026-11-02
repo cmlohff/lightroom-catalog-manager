@@ -50,7 +50,11 @@ if (-not $SkipBuild) {
     Write-Host "==> Skipping compilation (-SkipBuild specified)..." -ForegroundColor Yellow
 }
 
-# 2. Check binary
+# 2. Check binary and extract version
+$PackageJson = Get-Content "$ProjectRoot\package.json" -Raw | ConvertFrom-Json
+$Version = $PackageJson.version
+$PublishedExeName = "lightroom-catalog-manager_$Version.exe"
+
 $ReleaseDir = "$ProjectRoot\src-tauri\target\release"
 $SourceExe = "$ReleaseDir\lightroom-catalog-manager.exe"
 
@@ -81,7 +85,7 @@ try {
 }
 
 # 4. Copy Executable
-$DestExe = Join-Path $ActiveTarget "lightroom-catalog-manager.exe"
+$DestExe = Join-Path $ActiveTarget $PublishedExeName
 Copy-Item -Path $SourceExe -Destination $DestExe -Force
 
 $ExeItem = Get-Item $DestExe
