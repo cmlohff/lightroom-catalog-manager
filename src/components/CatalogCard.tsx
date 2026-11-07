@@ -42,22 +42,22 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
     <div className="bg-surface-card border border-surface-border rounded-xl p-5 shadow-sm hover:border-gray-500/40 transition-all flex flex-col justify-between">
       {/* Top Section */}
       <div>
-        <div className="flex items-start justify-between mb-3">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-brand-blue/10 text-brand-blue border border-brand-blue/20">
+        <div className="flex items-start justify-between mb-3 gap-2">
+          <div className="flex items-center space-x-2.5 min-w-0 flex-1">
+            <div className="p-2 rounded-lg bg-brand-blue/10 text-brand-blue border border-brand-blue/20 flex-shrink-0">
               <Database className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="font-semibold text-base text-white tracking-tight flex items-center gap-2">
-                {catalog.catalog_name}
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold text-base text-white tracking-tight flex items-center gap-2 truncate">
+                <span className="truncate">{catalog.catalog_name}</span>
                 {catalog.is_locked && (
-                  <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-brand-amber/20 text-brand-amber border border-brand-amber/30">
+                  <span className="flex-shrink-0 flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-brand-amber/20 text-brand-amber border border-brand-amber/30">
                     <Lock className="w-3 h-3" /> Locked
                   </span>
                 )}
               </h2>
               <p
-                className="text-xs text-gray-400 font-mono truncate max-w-xs md:max-w-sm"
+                className="text-xs text-gray-400 font-mono truncate"
                 title={catalog.catalog_dir}
               >
                 {catalog.catalog_dir}
@@ -68,7 +68,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
           {/* Preset Badge */}
           {catalog.has_local_presets && (
             <span
-              className="text-[11px] px-2 py-0.5 rounded bg-surface-dark border border-surface-border text-gray-300 flex items-center gap-1"
+              className="text-[11px] px-2 py-0.5 rounded bg-surface-dark border border-surface-border text-gray-300 flex items-center gap-1 flex-shrink-0"
               title="Contains custom presets in 'Lightroom Settings/' folder"
             >
               <Sliders className="w-3 h-3 text-brand-emerald" /> Presets

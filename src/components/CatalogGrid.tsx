@@ -115,7 +115,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
           <p className="text-sm">Scanning directory for Lightroom Classic catalogs...</p>
         </div>
       ) : filteredCatalogs.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
           {filteredCatalogs.map((catalog) => (
             <CatalogCard
               key={catalog.catalog_dir}

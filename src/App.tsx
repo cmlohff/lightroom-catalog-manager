@@ -61,30 +61,47 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [settings]);
 
-  // Window size persistence across restarts
+  // Window size and maximize persistence across restarts
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("lcm_window_size");
-      if (saved) {
-        const { width, height } = JSON.parse(saved);
-        if (width >= 960 && height >= 650) {
-          import("@tauri-apps/api/window").then(({ getCurrentWindow, LogicalSize }) => {
-            getCurrentWindow().setSize(new LogicalSize(width, height));
-          });
+    import("@tauri-apps/api/window").then(async ({ getCurrentWindow, LogicalSize }) => {
+      try {
+        const appWindow = getCurrentWindow();
+        const savedMaximized = localStorage.getItem("lcm_window_maximized");
+        if (savedMaximized === "true") {
+          await appWindow.maximize();
+        } else {
+          const saved = localStorage.getItem("lcm_window_size");
+          if (saved) {
+            const { width, height } = JSON.parse(saved);
+            if (width >= 960 && height >= 650) {
+              await appWindow.setSize(new LogicalSize(width, height));
+            }
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    });
 
     let resizeTimer: any;
     const handleResize = () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
+      resizeTimer = setTimeout(async () => {
         try {
+          const { getCurrentWindow } = await import("@tauri-apps/api/window");
+          const appWindow = getCurrentWindow();
+          const isMax = await appWindow.isMaximized();
+          localStorage.setItem("lcm_window_maximized", isMax ? "true" : "false");
+          if (!isMax) {
+            localStorage.setItem(
+              "lcm_window_size",
+              JSON.stringify({ width: window.innerWidth, height: window.innerHeight })
+            );
+          }
+        } catch {
           localStorage.setItem(
             "lcm_window_size",
             JSON.stringify({ width: window.innerWidth, height: window.innerHeight })
           );
-        } catch {}
+        }
       }, 300);
     };
 
@@ -164,7 +181,7 @@ export function App() {
         onToggleTheme={handleToggleTheme}
       />
 
-      <main className="flex-1 p-6 md:p-8 max-w-7xl mx-auto w-full">
+      <main className="flex-1 px-6 py-6 md:px-8 md:py-8 w-full max-w-[2560px] mx-auto">
         <CatalogGrid
           catalogs={catalogs}
           scanning={scanning}

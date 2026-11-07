@@ -36,25 +36,26 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="h-16 px-6 bg-surface-card border-b border-surface-border flex items-center justify-between sticky top-0 z-20 shadow-md">
-      {/* Brand & Title */}
-      <div className="flex items-center space-x-3">
-        <div className="w-10 h-10 rounded-lg bg-brand-emerald/10 border border-brand-emerald/30 flex items-center justify-center text-brand-emerald">
-          <ShieldCheck className="w-6 h-6" />
+    <header className="h-16 px-6 md:px-8 bg-surface-card border-b border-surface-border sticky top-0 z-20 shadow-md">
+      <div className="max-w-[2560px] mx-auto h-full flex items-center justify-between">
+        {/* Brand & Title */}
+        <div className="flex items-center space-x-3">
+          <div className="w-10 h-10 rounded-lg bg-brand-emerald/10 border border-brand-emerald/30 flex items-center justify-center text-brand-emerald flex-shrink-0">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="font-semibold text-lg tracking-tight text-white dark:text-white flex items-center gap-2">
+              Lightroom Catalog Manager
+              <span className="text-xs px-2 py-0.5 rounded bg-brand-blue/20 text-brand-blue border border-brand-blue/30 font-mono font-normal">
+                v{pkg.version}
+              </span>
+            </h1>
+            <p className="text-xs text-gray-400">Integrity-verified catalog backup & guided recovery</p>
+          </div>
         </div>
-        <div>
-          <h1 className="font-semibold text-lg tracking-tight text-white dark:text-white flex items-center gap-2">
-            Lightroom Catalog Manager
-            <span className="text-xs px-2 py-0.5 rounded bg-brand-blue/20 text-brand-blue border border-brand-blue/30 font-mono font-normal">
-              v{pkg.version}
-            </span>
-          </h1>
-          <p className="text-xs text-gray-400">Integrity-verified catalog backup & guided recovery</p>
-        </div>
-      </div>
 
-      {/* Global Environment Status Badges */}
-      <div className="flex items-center space-x-3">
+        {/* Global Environment Status Badges */}
+        <div className="flex items-center space-x-3">
         {/* Lightroom Status Badge */}
         {env && (
           <div
@@ -135,6 +136,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           {darkMode ? <Sun className="w-4 h-4 text-brand-amber" /> : <Moon className="w-4 h-4 text-brand-blue" />}
         </button>
+      </div>
       </div>
     </header>
   );
