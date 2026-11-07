@@ -3,6 +3,7 @@ name = "lightroom-catalog-manager"
 version = "1.1.2"
 description = "Lightroom Classic Catalog Backup, Retention, and Guided Recovery Companion"
 authors = ["Christopher Lohff"]
+license = "MIT"
 edition = "2021"
 
 [lib]

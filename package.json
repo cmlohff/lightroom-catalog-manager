@@ -2,6 +2,8 @@
   "name": "lightroom-catalog-manager",
   "private": true,
   "version": "1.1.2",
+  "author": "Christopher Lohff",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

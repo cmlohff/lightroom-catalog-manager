@@ -96,3 +96,10 @@ npm run publish
 # or via PowerShell
 .\scripts\publish.ps1
 ```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).  
+Copyright © 2026 Christopher Lohff. All rights reserved.
