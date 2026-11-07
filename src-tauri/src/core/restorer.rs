@@ -30,16 +30,35 @@ where
         return Err("Adobe Lightroom is currently running. Please close Lightroom before restoring a catalog.".to_string());
     }
 
-    // Extract catalog stem from backup filename or catalog directory
+    // Identify primary .lrcat file in target catalog directory to accurately check locks and validate names
+    let mut existing_lrcat_stem: Option<String> = None;
+    if let Ok(entries) = fs::read_dir(catalog_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(ext) = p.extension() {
+                    if ext.eq_ignore_ascii_case("lrcat") {
+                        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                            existing_lrcat_stem = Some(stem.to_string());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let catalog_dir_name = catalog_dir
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| "Invalid catalog directory name".to_string())?;
 
-    if is_catalog_locked(catalog_dir, catalog_dir_name) {
+    // Check lock file against the actual catalog stem if found, falling back to directory name
+    let lock_check_name = existing_lrcat_stem.as_deref().unwrap_or(catalog_dir_name);
+    if is_catalog_locked(catalog_dir, lock_check_name) {
         return Err(format!(
-            "Catalog in {:?} has an active .lock file. Ensure Lightroom has exited cleanly.",
-            catalog_dir
+            "Catalog '{}.lrcat' in {:?} has an active .lock file. Ensure Lightroom has exited cleanly.",
+            lock_check_name, catalog_dir
         ));
     }
 
@@ -166,8 +185,20 @@ where
         .and_then(|s| s.to_str())
         .unwrap_or(catalog_dir_name);
 
+    // Validate that if a primary catalog already exists in this folder, the archive matches it
+    if let Some(ref existing) = existing_lrcat_stem {
+        if existing != target_catalog_name {
+            let _ = fs::remove_dir_all(&temp_staging_dir);
+            return Err(format!(
+                "Catalog name mismatch! Target folder contains '{}.lrcat', but the selected backup is for '{}.lrcat'. Restoring this backup into a different catalog's directory would cause catalog and preview mismatches.",
+                existing, target_catalog_name
+            ));
+        }
+    }
+
     // 5. Surgical In-Place Quarantine
-    // We rename ONLY the live database files, leaving Previews.lrdata and parent folder intact!
+    // We rename ONLY the live database files and transient SQLite WAL/journal files,
+    // leaving Previews.lrdata and parent folder intact!
     let timestamp_str = Local::now().format("%Y%m%d_%H%M%S").to_string();
     let mut quarantined_paths = Vec::new();
 
@@ -180,13 +211,42 @@ where
         quarantined_paths.push(quarantine_lrcat.to_string_lossy().to_string());
     }
 
+    // Quarantine transient SQLite companion files (-wal, -shm, -journal) so leftover WAL pages from a crashed/corrupted session
+    // are never mistakenly replayed onto the healthy restored database!
+    let live_lrcat_wal = catalog_dir.join(format!("{}.lrcat-wal", target_catalog_name));
+    let quarantine_lrcat_wal = catalog_dir.join(format!("{}.lrcat-wal.quarantined_{}", target_catalog_name, timestamp_str));
+    if live_lrcat_wal.exists() {
+        fs::rename(&live_lrcat_wal, &quarantine_lrcat_wal)
+            .map_err(|e| format!("Failed to quarantine live .lrcat-wal: {}", e))?;
+        quarantined_paths.push(quarantine_lrcat_wal.to_string_lossy().to_string());
+    }
+
+    let live_lrcat_shm = catalog_dir.join(format!("{}.lrcat-shm", target_catalog_name));
+    let quarantine_lrcat_shm = catalog_dir.join(format!("{}.lrcat-shm.quarantined_{}", target_catalog_name, timestamp_str));
+    if live_lrcat_shm.exists() {
+        fs::rename(&live_lrcat_shm, &quarantine_lrcat_shm)
+            .map_err(|e| format!("Failed to quarantine live .lrcat-shm: {}", e))?;
+        quarantined_paths.push(quarantine_lrcat_shm.to_string_lossy().to_string());
+    }
+
+    let live_lrcat_journal = catalog_dir.join(format!("{}.lrcat-journal", target_catalog_name));
+    let quarantine_lrcat_journal = catalog_dir.join(format!("{}.lrcat-journal.quarantined_{}", target_catalog_name, timestamp_str));
+    if live_lrcat_journal.exists() {
+        fs::rename(&live_lrcat_journal, &quarantine_lrcat_journal)
+            .map_err(|e| format!("Failed to quarantine live .lrcat-journal: {}", e))?;
+        quarantined_paths.push(quarantine_lrcat_journal.to_string_lossy().to_string());
+    }
+
     let live_lrcat_data = catalog_dir.join(format!("{}.lrcat-data", target_catalog_name));
     let quarantine_lrcat_data = catalog_dir.join(format!("{}.lrcat-data.quarantined_{}", target_catalog_name, timestamp_str));
 
     if live_lrcat_data.exists() {
         if let Err(e) = fs::rename(&live_lrcat_data, &quarantine_lrcat_data) {
-            // Rollback lrcat
+            // Rollback lrcat and companions
             let _ = fs::rename(&quarantine_lrcat, &live_lrcat);
+            let _ = fs::rename(&quarantine_lrcat_wal, &live_lrcat_wal);
+            let _ = fs::rename(&quarantine_lrcat_shm, &live_lrcat_shm);
+            let _ = fs::rename(&quarantine_lrcat_journal, &live_lrcat_journal);
             let _ = fs::remove_dir_all(&temp_staging_dir);
             return Err(format!("Failed to quarantine live .lrcat-data: {}", e));
         }
@@ -237,6 +297,15 @@ where
         // Automatic Rollback
         if quarantine_lrcat.exists() {
             let _ = fs::rename(&quarantine_lrcat, &live_lrcat);
+        }
+        if quarantine_lrcat_wal.exists() {
+            let _ = fs::rename(&quarantine_lrcat_wal, &live_lrcat_wal);
+        }
+        if quarantine_lrcat_shm.exists() {
+            let _ = fs::rename(&quarantine_lrcat_shm, &live_lrcat_shm);
+        }
+        if quarantine_lrcat_journal.exists() {
+            let _ = fs::rename(&quarantine_lrcat_journal, &live_lrcat_journal);
         }
         if quarantine_lrcat_data.exists() {
             let _ = fs::rename(&quarantine_lrcat_data, &live_lrcat_data);

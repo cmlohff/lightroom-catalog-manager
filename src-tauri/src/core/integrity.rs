@@ -93,17 +93,11 @@ pub fn compact_and_checkpoint_database(src_db: &Path, dest_db: &Path) -> Result<
             .map_err(|e| format!("Failed to create staging parent dir: {}", e))?;
     }
 
-    // Open connection to source database
+    // Open connection to source database strictly READ-ONLY to ensure snapshots never alter the live database or truncate WAL files.
     let conn = Connection::open_with_flags(
         src_db,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .or_else(|_| {
-        Connection::open_with_flags(
-            src_db,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-    })
     .map_err(|e| format!("Failed to open source database {:?}: {}", src_db, e))?;
 
     // Format destination path using forward slashes for SQLite compatibility
