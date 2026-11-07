@@ -1,12 +1,16 @@
 {
   "name": "lightroom-catalog-manager",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build:frontend": "tsc && vite build",
     "build": "node scripts/publish.mjs",
+    "build:patch": "node scripts/publish.mjs --patch",
+    "build:minor": "node scripts/publish.mjs --minor",
+    "build:major": "node scripts/publish.mjs --major",
+    "build:current": "node scripts/publish.mjs --no-bump",
     "build:publish": "node scripts/publish.mjs",
     "publish": "node scripts/publish.mjs",
     "preview": "vite preview",

@@ -18,14 +18,91 @@ const args = process.argv.slice(2);
 let targetDir = defaultTargetDir;
 let skipBuild = false;
 let buildBundle = false;
+let bumpType = 'patch'; // 'patch' | 'minor' | 'major'
+let noBump = false;
+let customVersion = null;
 
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === '--target' && args[i + 1]) {
+  const arg = args[i];
+  if (arg === '--target' && args[i + 1]) {
     targetDir = args[++i];
-  } else if (args[i] === '--no-build') {
+  } else if (arg === '--no-build') {
     skipBuild = true;
-  } else if (args[i] === '--bundle') {
+  } else if (arg === '--bundle') {
     buildBundle = true;
+  } else if (arg === '--no-bump') {
+    noBump = true;
+  } else if (arg === '--patch') {
+    bumpType = 'patch';
+  } else if (arg === '--minor') {
+    bumpType = 'minor';
+  } else if (arg === '--major') {
+    bumpType = 'major';
+  } else if ((arg === '--bump' || arg === '-b') && args[i + 1]) {
+    bumpType = args[++i].toLowerCase();
+  } else if (arg === '--version' && args[i + 1]) {
+    customVersion = args[++i];
+  }
+}
+
+function bumpSemanticVersion(currentVersion, type) {
+  const parts = currentVersion.split('.').map((p) => parseInt(p, 10));
+  if (parts.length !== 3 || parts.some(isNaN)) {
+    throw new Error(`Invalid semantic version string: "${currentVersion}"`);
+  }
+  let [major, minor, patch] = parts;
+  if (type === 'major') {
+    major += 1;
+    minor = 0;
+    patch = 0;
+  } else if (type === 'minor') {
+    minor += 1;
+    patch = 0;
+  } else if (type === 'patch') {
+    patch += 1;
+  } else {
+    throw new Error(`Unsupported bump type: "${type}". Expected "patch", "minor", or "major".`);
+  }
+  return `${major}.${minor}.${patch}`;
+}
+
+function syncVersionAcrossManifests(newVersion) {
+  // 1. package.json
+  const pkgPath = path.join(projectRoot, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+  pkg.version = newVersion;
+  fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+
+  // 2. package-lock.json
+  const pkgLockPath = path.join(projectRoot, 'package-lock.json');
+  if (fs.existsSync(pkgLockPath)) {
+    try {
+      const pkgLock = JSON.parse(fs.readFileSync(pkgLockPath, 'utf-8'));
+      pkgLock.version = newVersion;
+      if (pkgLock.packages && pkgLock.packages['']) {
+        pkgLock.packages[''].version = newVersion;
+      }
+      fs.writeFileSync(pkgLockPath, JSON.stringify(pkgLock, null, 2) + '\n', 'utf-8');
+    } catch (_) {}
+  }
+
+  // 3. src-tauri/tauri.conf.json
+  const tauriConfPath = path.join(projectRoot, 'src-tauri', 'tauri.conf.json');
+  if (fs.existsSync(tauriConfPath)) {
+    const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf-8'));
+    tauriConf.version = newVersion;
+    fs.writeFileSync(tauriConfPath, JSON.stringify(tauriConf, null, 2) + '\n', 'utf-8');
+  }
+
+  // 4. src-tauri/Cargo.toml
+  const cargoTomlPath = path.join(projectRoot, 'src-tauri', 'Cargo.toml');
+  if (fs.existsSync(cargoTomlPath)) {
+    let cargoContent = fs.readFileSync(cargoTomlPath, 'utf-8');
+    cargoContent = cargoContent.replace(
+      /(^\[package\][\s\S]*?^version\s*=\s*)"[^"]+"/m,
+      `$1"${newVersion}"`
+    );
+    fs.writeFileSync(cargoTomlPath, cargoContent, 'utf-8');
   }
 }
 
@@ -48,9 +125,27 @@ console.log('\n========================================');
 console.log(' Lightroom Catalog Manager — Build & Publish');
 console.log('========================================\n');
 
-// 1. Compile
+// 1. Version Resolution & Bumping
+const pkgPath = path.join(projectRoot, 'package.json');
+const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+const currentVersion = pkg.version || '1.0.0';
+let activeVersion = currentVersion;
+
+if (customVersion) {
+  activeVersion = customVersion;
+  console.log(`==> Setting explicit version: ${currentVersion} -> ${activeVersion}`);
+  syncVersionAcrossManifests(activeVersion);
+} else if (!noBump) {
+  activeVersion = bumpSemanticVersion(currentVersion, bumpType);
+  console.log(`==> Bumping ${bumpType.toUpperCase()} version: ${currentVersion} -> ${activeVersion}`);
+  syncVersionAcrossManifests(activeVersion);
+} else {
+  console.log(`==> Using current version (no-bump): ${activeVersion}`);
+}
+
+// 2. Compile
 if (!skipBuild) {
-  console.log('==> [1/3] Building frontend assets (tsc && vite build)...');
+  console.log('\n==> [1/3] Building frontend assets (tsc && vite build)...');
   execSync('npm run build:frontend', { stdio: 'inherit', cwd: projectRoot });
 
   console.log('\n==> [2/3] Compiling release executable via Tauri CLI...');
@@ -59,14 +154,12 @@ if (!skipBuild) {
     : 'npx tauri build --no-bundle';
   execSync(tauriCmd, { stdio: 'inherit', cwd: projectRoot });
 } else {
-  console.log('==> Skipping compilation (--no-build specified)...');
+  console.log('\n==> Skipping compilation (--no-build specified)...');
 }
 
-// 2. Identify built binaries and target filename with version
-const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf-8'));
-const version = pkg.version || '1.0.0';
+// 3. Identify built binaries and target filename with version
 const sourceExeName = 'lightroom-catalog-manager.exe';
-const publishedExeName = `lightroom-catalog-manager_${version}.exe`;
+const publishedExeName = `lightroom-catalog-manager_${activeVersion}.exe`;
 
 const releaseDir = path.resolve(projectRoot, 'src-tauri', 'target', 'release');
 const sourceExe = path.join(releaseDir, sourceExeName);
@@ -76,7 +169,7 @@ if (!fs.existsSync(sourceExe)) {
   process.exit(1);
 }
 
-// 3. Validate Destination Directory
+// 4. Validate Destination Directory
 console.log('\n==> [3/3] Publishing executable...');
 let activeTarget = targetDir;
 
@@ -98,7 +191,7 @@ try {
   fs.mkdirSync(activeTarget, { recursive: true });
 }
 
-// 4. Copy Executable
+// 5. Copy Executable
 const destExe = path.join(activeTarget, publishedExeName);
 fs.copyFileSync(sourceExe, destExe);
 
@@ -125,7 +218,7 @@ if (fs.existsSync(bundleDir)) {
   }
 }
 
-// 5. Completion Banner
+// 6. Completion Banner
 console.log('\n========================================');
 console.log(' Publication Succeeded!');
 console.log('========================================');

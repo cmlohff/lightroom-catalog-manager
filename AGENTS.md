@@ -15,9 +15,12 @@ For every successful production or release build of this project, you **MUST** p
    node scripts/publish.mjs
    ```
    (or `.\publish.ps1` via PowerShell).
-2. **Versioned Executable Naming:** The published executable filename **MUST** adhere to:
+2. **Versioned Executable Naming & Semantic Bumping:** The published executable filename **MUST** adhere to:
    ```text
    lightroom-catalog-manager_<MAJOR>.<MINOR>.<PATCH>.exe
    ```
-   (derived directly from `version` in `package.json`).
+   (synchronized across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`).
+   - **Patch (`npm run build:patch` or default `npm run build`):** Bump `PATCH` for bug fixes, data safety checks, integrity guards, and maintenance.
+   - **Minor (`npm run build:minor`):** Bump `MINOR` when adding new features, extra drawer tools, settings, or backward-compatible capabilities.
+   - **Major (`npm run build:major`):** Bump `MAJOR` for architectural rewrites, breaking schema shifts, or major fundamental changes to what the application does.
 3. **Availability & Fallbacks:** If `Z:\Tools\lightroom-catalog-manager` is inaccessible or disconnected, alert the user and fall back to `./published/` while preserving the versioned naming convention.

@@ -1,4 +1,5 @@
 import React from "react";
+import pkg from "../../package.json";
 import {
   HardDrive,
   RefreshCw,
@@ -45,7 +46,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <h1 className="font-semibold text-lg tracking-tight text-white dark:text-white flex items-center gap-2">
             Lightroom Catalog Manager
             <span className="text-xs px-2 py-0.5 rounded bg-brand-blue/20 text-brand-blue border border-brand-blue/30 font-mono font-normal">
-              v1.0.0
+              v{pkg.version}
             </span>
           </h1>
           <p className="text-xs text-gray-400">Integrity-verified catalog backup & guided recovery</p>
