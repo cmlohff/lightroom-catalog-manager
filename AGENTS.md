@@ -24,3 +24,7 @@ For every successful production or release build of this project, you **MUST** p
    - **Minor (`npm run build:minor`):** Bump `MINOR` when adding new features, extra drawer tools, settings, or backward-compatible capabilities.
    - **Major (`npm run build:major`):** Bump `MAJOR` for architectural rewrites, breaking schema shifts, or major fundamental changes to what the application does.
 3. **Availability & Fallbacks:** If `Z:\Tools\lightroom-catalog-manager` is inaccessible or disconnected, alert the user and fall back to `./published/` while preserving the versioned naming convention.
+
+## Git Repository Synchronization
+
+Anytime code or file changes are made, tested, and finalized, they **MUST** be committed and pushed to the remote GitHub repository (`https://github.com/cmlohff/lightroom-catalog-manager.git`) to keep the remote branch continuously in sync.
