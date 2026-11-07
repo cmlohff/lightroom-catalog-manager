@@ -1,4 +1,6 @@
-use crate::core::integrity::{is_sqlite_database, verify_database_integrity};
+use crate::core::integrity::{
+    is_sqlite_database, verify_database_integrity, verify_rocksdb_structure,
+};
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
 use crate::models::{ProgressEvent, RestoreReport};
 use chrono::Local;
@@ -143,16 +145,20 @@ where
         }
     };
 
-    // 4. Verify SQLite Integrity on Staged Files
+    // 4. Verify SQLite Integrity & RocksDB Structure on Staged Files
     progress_callback(ProgressEvent {
         phase: "CheckingIntegrity".to_string(),
         bytes_processed: 0,
         total_bytes: 0,
         rate_mb_s: 0.0,
-        message: "Validating SQLite database integrity of restored files...".to_string(),
+        message: "Validating integrity of restored database files...".to_string(),
     });
 
     let mut staged_lrcat: Option<PathBuf> = None;
+    let mut lrcat_verified = false;
+    let mut data_store_verified = false;
+    let mut data_file_count = 0;
+
     for file in &extracted_files {
         if let Some(ext) = file.extension() {
             if ext.eq_ignore_ascii_case("lrcat") {
@@ -161,11 +167,25 @@ where
                     let _ = fs::remove_dir_all(&temp_staging_dir);
                     return Err(format!("Extracted .lrcat failed integrity check: {}", e));
                 }
+                lrcat_verified = true;
             } else if ext.eq_ignore_ascii_case("lrcat-data") {
                 if file.is_file() && is_sqlite_database(file) {
                     if let Err(e) = verify_database_integrity(file) {
                         let _ = fs::remove_dir_all(&temp_staging_dir);
                         return Err(format!("Extracted .lrcat-data failed integrity check: {}", e));
+                    }
+                    data_store_verified = true;
+                    data_file_count = 1;
+                } else if file.is_dir() {
+                    match verify_rocksdb_structure(file) {
+                        Ok(cnt) => {
+                            data_store_verified = true;
+                            data_file_count = cnt;
+                        }
+                        Err(e) => {
+                            let _ = fs::remove_dir_all(&temp_staging_dir);
+                            return Err(format!("Extracted RocksDB .lrcat-data failed structural check: {}", e));
+                        }
                     }
                 }
             }
@@ -194,6 +214,20 @@ where
                 existing, target_catalog_name
             ));
         }
+    }
+
+    // Check process and lock state immediately before Step 5 (quarantine & live file promotion)
+    if enforce_process_check && is_lightroom_running() {
+        let _ = fs::remove_dir_all(&temp_staging_dir);
+        return Err("Adobe Lightroom was launched during extraction. Restoration aborted before modifying any catalog files.".to_string());
+    }
+
+    if is_catalog_locked(catalog_dir, target_catalog_name) {
+        let _ = fs::remove_dir_all(&temp_staging_dir);
+        return Err(format!(
+            "Catalog '{}.lrcat' became locked during extraction. Restoration aborted before modifying any catalog files.",
+            target_catalog_name
+        ));
     }
 
     // 5. Surgical In-Place Quarantine
@@ -329,7 +363,10 @@ where
         catalog_name: target_catalog_name.to_string(),
         restored_files: restored_paths,
         quarantined_files: quarantined_paths,
-        integrity_verified: true,
+        integrity_verified: lrcat_verified && (!extracted_files.iter().any(|f| f.extension().map_or(false, |e| e.eq_ignore_ascii_case("lrcat-data"))) || data_store_verified),
+        lrcat_verified,
+        data_store_verified,
+        data_file_count,
     })
 }
 

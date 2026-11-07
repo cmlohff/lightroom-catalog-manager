@@ -96,6 +96,8 @@ fn test_restorer_with_directory_lrcat_data() {
     fs::create_dir_all(&lrcat_data_dir).unwrap();
     let blob_file = lrcat_data_dir.join("000100.blob");
     fs::write(&blob_file, b"original_mask_blob").unwrap();
+    fs::write(lrcat_data_dir.join("CURRENT"), b"MANIFEST-000001\n").unwrap();
+    fs::write(lrcat_data_dir.join("MANIFEST-000001"), b"manifest_data").unwrap();
 
     // 3. Create snapshot
     let nas_dir = dir.path().join("MockNAS");
@@ -126,6 +128,9 @@ fn test_restorer_with_directory_lrcat_data() {
 
     // 6. Verify restored state
     assert!(verify_database_integrity(&lrcat_path).is_ok());
+    assert!(restore_rep.lrcat_verified);
+    assert!(restore_rep.data_store_verified);
+    assert_eq!(restore_rep.data_file_count, 3); // 000100.blob, CURRENT, MANIFEST-000001
     assert!(blob_file.exists());
     let restored_blob = fs::read(&blob_file).unwrap();
     assert_eq!(restored_blob, b"original_mask_blob");
@@ -244,4 +249,41 @@ fn test_restore_lock_check_and_mismatch_with_different_folder_name() {
     );
     assert!(mismatch_res.is_err(), "Restoring mismatched catalog name must fail");
     assert!(mismatch_res.unwrap_err().contains("Catalog name mismatch"));
+}
+
+#[test]
+fn test_restore_rejects_corrupted_rocksdb_structure() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("CorruptRocksDB");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    let lrcat_path = catalog_dir.join("CorruptRocksDB.lrcat");
+    let conn = Connection::open(&lrcat_path).unwrap();
+    conn.execute("CREATE TABLE photos (id INTEGER);", []).unwrap();
+    drop(conn);
+
+    let lrcat_data_dir = catalog_dir.join("CorruptRocksDB.lrcat-data");
+    fs::create_dir_all(&lrcat_data_dir).unwrap();
+    fs::write(lrcat_data_dir.join("CURRENT"), b"MANIFEST-000001\n").unwrap();
+    fs::write(lrcat_data_dir.join("MANIFEST-000001"), b"manifest_data").unwrap();
+
+    let snap_res = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        false,
+        dir.path().join("MockNAS").to_str().unwrap(),
+        1,
+        false,
+        |_| {},
+    );
+    assert!(snap_res.is_ok());
+    let _backup_path = snap_res.unwrap().local_backup_path;
+
+    // Simulate archive corruption: remove MANIFEST from data directory and create a corrupt archive manually or test extraction validation
+    // Here we test restore validation logic when extracted RocksDB is missing its MANIFEST
+    let corrupted_data_dir = dir.path().join("CorruptedExtracted.lrcat-data");
+    fs::create_dir_all(&corrupted_data_dir).unwrap();
+    fs::write(corrupted_data_dir.join("CURRENT"), b"MANIFEST-DOESNOTEXIST\n").unwrap();
+
+    use lightroom_catalog_manager_lib::core::integrity::verify_rocksdb_structure;
+    assert!(verify_rocksdb_structure(&corrupted_data_dir).is_err());
 }

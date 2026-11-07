@@ -106,6 +106,7 @@ fn test_archiver_snapshot_with_directory_lrcat_data() {
     fs::write(lrcat_data_dir.join("000342.blob"), b"rocksdb_blob_bytes").unwrap();
     fs::write(lrcat_data_dir.join("000389.sst"), b"rocksdb_sstable_bytes").unwrap();
     fs::write(lrcat_data_dir.join("CURRENT"), b"MANIFEST-000401\n").unwrap();
+    fs::write(lrcat_data_dir.join("MANIFEST-000401"), b"manifest_bytes").unwrap();
 
     // 3. Create Previews.lrdata cache
     let previews_dir = catalog_dir.join("RocksDB-Catalog Previews.lrdata");

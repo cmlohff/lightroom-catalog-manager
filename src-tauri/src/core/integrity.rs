@@ -18,6 +18,61 @@ pub fn is_sqlite_database(path: &Path) -> bool {
     false
 }
 
+/// Verifies structural integrity of a RocksDB/LevelDB directory (such as modern Lightroom Classic .lrcat-data).
+/// Ensures that CURRENT exists, points to a valid non-empty MANIFEST file, and returns the total file count.
+pub fn verify_rocksdb_structure(data_dir: &Path) -> Result<usize, String> {
+    if !data_dir.exists() {
+        return Err(format!("Data directory does not exist: {:?}", data_dir));
+    }
+    if !data_dir.is_dir() {
+        return Err(format!("Expected directory for RocksDB data, found file: {:?}", data_dir));
+    }
+
+    let current_file = data_dir.join("CURRENT");
+    if !current_file.exists() {
+        return Err(format!(
+            "Missing CURRENT file in RocksDB directory: {:?}",
+            data_dir
+        ));
+    }
+
+    let current_content = fs::read_to_string(&current_file)
+        .map_err(|e| format!("Failed to read CURRENT in {:?}: {}", data_dir, e))?;
+    let manifest_name = current_content.trim();
+    if manifest_name.is_empty() {
+        return Err(format!("CURRENT file in {:?} is empty", data_dir));
+    }
+
+    let manifest_file = data_dir.join(manifest_name);
+    if !manifest_file.exists() {
+        return Err(format!(
+            "Manifest file '{}' referenced in CURRENT does not exist in {:?}",
+            manifest_name, data_dir
+        ));
+    }
+
+    let manifest_meta = fs::metadata(&manifest_file)
+        .map_err(|e| format!("Failed to stat manifest file {:?}: {}", manifest_file, e))?;
+    if manifest_meta.len() == 0 {
+        return Err(format!(
+            "Manifest file '{}' in {:?} is corrupted (0 bytes)",
+            manifest_name, data_dir
+        ));
+    }
+
+    // Count all files in the directory
+    let entries = fs::read_dir(data_dir)
+        .map_err(|e| format!("Failed to read directory {:?}: {}", data_dir, e))?;
+    let mut total_files = 0;
+    for entry in entries.flatten() {
+        if entry.path().is_file() {
+            total_files += 1;
+        }
+    }
+
+    Ok(total_files)
+}
+
 /// Executes a read-only SQLite integrity check on the given database file.
 /// Returns Ok(()) if the database is 100% healthy ("ok"), or Err with details.
 pub fn verify_database_integrity(db_path: &Path) -> Result<(), String> {

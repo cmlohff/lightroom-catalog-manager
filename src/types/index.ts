@@ -59,6 +59,9 @@ export interface RestoreReport {
   restored_files: string[];
   quarantined_files: string[];
   integrity_verified: boolean;
+  lrcat_verified: boolean;
+  data_store_verified: boolean;
+  data_file_count: number;
 }
 
 export interface BackupFileMeta {

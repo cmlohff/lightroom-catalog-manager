@@ -1,5 +1,6 @@
 use crate::core::integrity::{
     compact_and_checkpoint_database, is_sqlite_database, verify_database_integrity,
+    verify_rocksdb_structure,
 };
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
 use crate::models::{ProgressEvent, SnapshotReport};
@@ -123,13 +124,32 @@ where
                 message: format!("Validating SQLite integrity for {}.lrcat-data...", catalog_stem),
             });
             verify_database_integrity(&lrcat_data_path)?;
+        } else if lrcat_data_path.is_dir() {
+            progress_callback(ProgressEvent {
+                phase: "CheckingIntegrity".to_string(),
+                bytes_processed: 0,
+                total_bytes: 0,
+                rate_mb_s: 0.0,
+                message: format!("Validating RocksDB structure for {}.lrcat-data...", catalog_stem),
+            });
+            let file_count = verify_rocksdb_structure(&lrcat_data_path)?;
+            progress_callback(ProgressEvent {
+                phase: "CheckingIntegrity".to_string(),
+                bytes_processed: 0,
+                total_bytes: 0,
+                rate_mb_s: 0.0,
+                message: format!(
+                    "Verified RocksDB structure for {}.lrcat-data ({} files).",
+                    catalog_stem, file_count
+                ),
+            });
         } else {
             progress_callback(ProgressEvent {
                 phase: "CheckingIntegrity".to_string(),
                 bytes_processed: 0,
                 total_bytes: 0,
                 rate_mb_s: 0.0,
-                message: format!("Verified catalog data engine ({}.lrcat-data).", catalog_stem),
+                message: format!("Verified data file ({}.lrcat-data).", catalog_stem),
             });
         }
     }
@@ -227,6 +247,34 @@ where
     let local_file = File::create(&local_backup_tmp_path)
         .map_err(|e| format!("Failed to create local tmp archive {:?}: {}", local_backup_tmp_path, e))?;
 
+    // Capture fingerprint of .lrcat-data before streaming if it is a directory to detect mid-stream mutations
+    let mut initial_data_fingerprint: Vec<(PathBuf, u64, Option<std::time::SystemTime>)> = Vec::new();
+    if has_lrcat_data && lrcat_data_path.is_dir() {
+        for entry in WalkDir::new(&lrcat_data_path).into_iter().flatten() {
+            if entry.file_type().is_file() {
+                if let Ok(m) = entry.metadata() {
+                    let mod_time = m.modified().ok();
+                    initial_data_fingerprint.push((entry.path().to_path_buf(), m.len(), mod_time));
+                }
+            }
+        }
+    }
+
+    // Process & lock check immediately before compression stream begins
+    if enforce_process_check && is_lightroom_running() {
+        let _ = fs::remove_dir_all(&temp_staging_dir);
+        let _ = fs::remove_file(&local_backup_tmp_path);
+        return Err("Adobe Lightroom was launched during backup preparation. Backup aborted to prevent inconsistent catalog state.".to_string());
+    }
+    if is_catalog_locked(catalog_dir, &catalog_stem) {
+        let _ = fs::remove_dir_all(&temp_staging_dir);
+        let _ = fs::remove_file(&local_backup_tmp_path);
+        return Err(format!(
+            "Catalog '{}.lrcat' became locked during preparation. Ensure Lightroom is closed.",
+            catalog_stem
+        ));
+    }
+
     let hashing_writer = HashingWriter::new(local_file);
     let zstd_encoder = zstd::stream::Encoder::new(hashing_writer, compression_level)
         .map_err(|e| format!("Failed to initialize zstd encoder: {}", e))?;
@@ -280,6 +328,47 @@ where
         .map_err(|e| format!("Failed to sync local archive to disk: {}", e))?;
 
     drop(local_file);
+
+    // Verify process state and detect any mid-stream mutations to .lrcat-data directory
+    if enforce_process_check && is_lightroom_running() {
+        let _ = fs::remove_dir_all(&temp_staging_dir);
+        let _ = fs::remove_file(&local_backup_tmp_path);
+        return Err("Adobe Lightroom was launched while writing the backup archive. Backup aborted to prevent corrupted snapshot.".to_string());
+    }
+
+    if is_catalog_locked(catalog_dir, &catalog_stem) {
+        let _ = fs::remove_dir_all(&temp_staging_dir);
+        let _ = fs::remove_file(&local_backup_tmp_path);
+        return Err(format!(
+            "Catalog '{}.lrcat' became locked during backup. Backup aborted.",
+            catalog_stem
+        ));
+    }
+
+    if has_lrcat_data && lrcat_data_path.is_dir() {
+        for (f_path, orig_len, orig_mod) in &initial_data_fingerprint {
+            match fs::metadata(f_path) {
+                Ok(current_meta) => {
+                    if current_meta.len() != *orig_len || current_meta.modified().ok() != *orig_mod {
+                        let _ = fs::remove_dir_all(&temp_staging_dir);
+                        let _ = fs::remove_file(&local_backup_tmp_path);
+                        return Err(format!(
+                            "Data file {:?} was modified during backup stream. Backup aborted to prevent corrupted data.",
+                            f_path.file_name().unwrap_or_default()
+                        ));
+                    }
+                }
+                Err(_) => {
+                    let _ = fs::remove_dir_all(&temp_staging_dir);
+                    let _ = fs::remove_file(&local_backup_tmp_path);
+                    return Err(format!(
+                        "Data file {:?} disappeared during backup stream. Backup aborted.",
+                        f_path.file_name().unwrap_or_default()
+                    ));
+                }
+            }
+        }
+    }
 
     // Clean up temporary staging files
     let _ = fs::remove_dir_all(&temp_staging_dir);

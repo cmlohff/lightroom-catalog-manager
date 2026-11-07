@@ -81,6 +81,9 @@ pub struct RestoreReport {
     pub restored_files: Vec<String>,
     pub quarantined_files: Vec<String>,
     pub integrity_verified: bool,
+    pub lrcat_verified: bool,
+    pub data_store_verified: bool,
+    pub data_file_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

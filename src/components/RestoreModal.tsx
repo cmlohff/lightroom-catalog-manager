@@ -201,9 +201,19 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                 <CheckCircle2 className="w-6 h-6 text-brand-emerald flex-shrink-0 mt-0.5" />
                 <div>
                   <h3 className="font-semibold text-sm">Catalog Restored Successfully</h3>
-                  <p className="text-xs text-gray-300 mt-0.5">
-                    SQLite integrity verified. All preview caches remain intact and ready for Lightroom.
-                  </p>
+                  <div className="text-xs text-gray-300 mt-1 space-y-0.5">
+                    {report.lrcat_verified && (
+                      <p className="flex items-center gap-1.5 text-brand-emerald">
+                        <span>✓</span> SQLite catalog database verified (.lrcat)
+                      </p>
+                    )}
+                    {report.data_store_verified && (
+                      <p className="flex items-center gap-1.5 text-brand-emerald">
+                        <span>✓</span> RocksDB AI mask store verified ({report.data_file_count} files)
+                      </p>
+                    )}
+                    <p className="text-gray-400 pt-0.5">All preview caches preserved in place.</p>
+                  </div>
                 </div>
               </div>
 
