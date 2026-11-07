@@ -1,3 +1,4 @@
+use crate::core::AutoCleanPath;
 use crate::core::integrity::{
     compact_and_checkpoint_database, is_sqlite_database, verify_database_integrity,
     verify_rocksdb_structure,
@@ -157,6 +158,7 @@ where
     // 3. Staging and Compacting via VACUUM INTO
     let temp_staging_dir = catalog_dir.join(format!(".tmp_staging_{}", uuid_v4()));
     fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
+    let _staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
 
     progress_callback(ProgressEvent {
         phase: "Compacting".to_string(),
@@ -234,6 +236,7 @@ where
 
     let local_backup_final_path = local_backups_dir.join(&backup_filename);
     let local_backup_tmp_path = local_backups_dir.join(format!(".tmp_{}.tar.zst", uuid_v4()));
+    let mut local_tmp_guard = AutoCleanPath::file(local_backup_tmp_path.clone());
     let local_sidecar_final_path = local_backups_dir.join(&sidecar_filename);
 
     progress_callback(ProgressEvent {
@@ -371,11 +374,12 @@ where
     }
 
     // Clean up temporary staging files
-    let _ = fs::remove_dir_all(&temp_staging_dir);
+    drop(_staging_guard);
 
     // Atomic rename of local archive
     fs::rename(&local_backup_tmp_path, &local_backup_final_path)
         .map_err(|e| format!("Failed to promote local archive: {}", e))?;
+    local_tmp_guard.disarm();
 
     // Write external sidecar checksum
     let sidecar_content = format!("{}  {}\n", blake3_digest, backup_filename);
@@ -408,6 +412,7 @@ where
         match fs::create_dir_all(&nas_catalog_dir) {
             Ok(_) => {
                 let nas_tmp_path = nas_catalog_dir.join(format!(".tmp_{}.tar.zst", uuid_v4()));
+                let mut nas_tmp_guard = AutoCleanPath::file(nas_tmp_path.clone());
                 let nas_final_path = nas_catalog_dir.join(&backup_filename);
                 let nas_sidecar_final_path = nas_catalog_dir.join(&sidecar_filename);
 
@@ -427,7 +432,30 @@ where
                     dest_file.sync_all()?;
                     drop(dest_file);
 
+                    // Re-read and hash the copied file on the NAS to verify network transit integrity
+                    let mut verify_nas_file = File::open(&nas_tmp_path)?;
+                    let mut nas_hasher = blake3::Hasher::new();
+                    loop {
+                        let n = verify_nas_file.read(&mut buf)?;
+                        if n == 0 {
+                            break;
+                        }
+                        nas_hasher.update(&buf[..n]);
+                    }
+                    let nas_digest = nas_hasher.finalize().to_hex().to_string();
+                    if nas_digest != blake3_digest {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            format!(
+                                "NAS copy BLAKE3 checksum mismatch (network bit rot or partial copy). Expected: {}, Got: {}",
+                                blake3_digest, nas_digest
+                            ),
+                        ));
+                    }
+                    drop(verify_nas_file);
+
                     fs::rename(&nas_tmp_path, &nas_final_path)?;
+                    nas_tmp_guard.disarm();
 
                     // Copy sidecar
                     let sidecar_data = format!("{}  {}\n", blake3_digest, backup_filename);
@@ -441,7 +469,6 @@ where
                         nas_backup_path = Some(nas_final_path.to_string_lossy().to_string());
                     }
                     Err(e) => {
-                        let _ = fs::remove_file(&nas_tmp_path);
                         warning_message = Some(format!(
                             "Local backup succeeded, but NAS replication failed: {}. Ensure NAS share is accessible.",
                             e

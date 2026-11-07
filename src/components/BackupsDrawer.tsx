@@ -32,6 +32,12 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const [retentionReport, setRetentionReport] = useState<RetentionReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (catalog) {
@@ -42,6 +48,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const loadData = async () => {
     if (!catalog) return;
     setLoading(true);
+    setActionError(null);
     try {
       const [list, qList, ret] = await Promise.all([
         api.getCatalogBackups(catalog.catalog_dir, catalog.catalog_name),
@@ -51,53 +58,89 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       setBackups(list);
       setQuarantinedFiles(qList);
       setRetentionReport(ret);
-    } catch (err) {
+    } catch (err: any) {
+      setActionError(typeof err === "string" ? err : err.message || "Failed to load backups");
       console.error(err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handlePruneExpired = async () => {
+  const executePruneExpired = async () => {
     if (!retentionReport || retentionReport.expired_candidates.length === 0) return;
     setDeleting(true);
+    setActionError(null);
     try {
       const paths = retentionReport.expired_candidates.map((c) => c.path);
       await api.pruneBackups(paths);
       await loadData();
       onDataChanged();
-    } catch (err) {
+      setConfirmAction(null);
+    } catch (err: any) {
+      setActionError(typeof err === "string" ? err : err.message || "Failed to prune expired backups");
       console.error(err);
     } finally {
       setDeleting(false);
     }
   };
 
-  const handleDeleteSingle = async (path: string) => {
+  const handlePruneExpired = () => {
+    if (!retentionReport || retentionReport.expired_candidates.length === 0) return;
+    setConfirmAction({
+      title: "Prune Expired Backups?",
+      description: `Permanently delete ${retentionReport.expired_candidates.length} expired backup archive(s) to reclaim ${formatBytes(retentionReport.bytes_reclaimable)}? This action cannot be undone.`,
+      onConfirm: executePruneExpired,
+    });
+  };
+
+  const executeDeleteSingle = async (path: string) => {
     setDeleting(true);
+    setActionError(null);
     try {
       await api.pruneBackups([path]);
       await loadData();
       onDataChanged();
-    } catch (err) {
+      setConfirmAction(null);
+    } catch (err: any) {
+      setActionError(typeof err === "string" ? err : err.message || "Failed to delete backup");
       console.error(err);
     } finally {
       setDeleting(false);
     }
   };
 
-  const handleDeleteQuarantine = async () => {
+  const handleDeleteSingle = (backup: BackupFileMeta) => {
+    setConfirmAction({
+      title: "Delete Backup Archive?",
+      description: `Permanently delete "${backup.filename}" (${formatBytes(backup.size_bytes)}) from ${backup.is_nas ? "NAS" : "local storage"}?`,
+      onConfirm: () => executeDeleteSingle(backup.path),
+    });
+  };
+
+  const executeDeleteQuarantine = async () => {
     if (quarantinedFiles.length === 0) return;
     setDeleting(true);
+    setActionError(null);
     try {
       await api.deleteQuarantine(quarantinedFiles);
       await loadData();
       onDataChanged();
-    } catch (err) {
+      setConfirmAction(null);
+    } catch (err: any) {
+      setActionError(typeof err === "string" ? err : err.message || "Failed to delete quarantined files");
       console.error(err);
     } finally {
       setDeleting(false);
     }
+  };
+
+  const handleDeleteQuarantine = () => {
+    if (quarantinedFiles.length === 0) return;
+    setConfirmAction({
+      title: "Delete Quarantined Original Files?",
+      description: `Permanently delete ${quarantinedFiles.length} quarantined catalog files and directories? Ensure your restored catalog is healthy before removing quarantined files.`,
+      onConfirm: executeDeleteQuarantine,
+    });
   };
 
   if (!catalog) return null;
@@ -184,11 +227,18 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
             </div>
           )}
 
-          {/* Archives Table */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-semibold text-gray-300 uppercase tracking-wider">
-              Discovered Archives ({backups.length})
-            </h3>
+        {/* Archives Table */}
+        <div className="space-y-3">
+          {actionError && (
+            <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-white flex items-center space-x-2 text-xs">
+              <AlertCircle className="w-4 h-4 text-brand-alert flex-shrink-0" />
+              <span>{actionError}</span>
+            </div>
+          )}
+
+          <h3 className="text-xs font-semibold text-gray-300 uppercase tracking-wider">
+            Discovered Archives ({backups.length})
+          </h3>
 
             {loading ? (
               <div className="p-8 text-center text-xs text-gray-400">Scanning backups...</div>
@@ -236,7 +286,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                       </button>
 
                       <button
-                        onClick={() => handleDeleteSingle(b.path)}
+                        onClick={() => handleDeleteSingle(b)}
                         disabled={deleting}
                         className="p-1.5 rounded-lg text-gray-400 hover:text-brand-alert hover:bg-brand-alert/10 transition-colors disabled:opacity-40"
                         title="Delete this archive"
@@ -254,6 +304,37 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
             )}
           </div>
         </div>
+
+        {/* Confirmation Modal */}
+        {confirmAction && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-surface-card border border-surface-border rounded-xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+              <div className="flex items-start space-x-3 text-brand-alert">
+                <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="font-semibold text-sm text-white">{confirmAction.title}</h4>
+                  <p className="text-xs text-gray-300 mt-1 leading-relaxed">{confirmAction.description}</p>
+                </div>
+              </div>
+              <div className="flex justify-end space-x-2 pt-2 border-t border-surface-border">
+                <button
+                  onClick={() => setConfirmAction(null)}
+                  disabled={deleting}
+                  className="px-3 py-1.5 rounded-lg bg-surface-dark border border-surface-border text-xs text-gray-300 hover:text-white transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={confirmAction.onConfirm}
+                  disabled={deleting}
+                  className="px-3.5 py-1.5 rounded-lg bg-brand-alert hover:bg-brand-alert/90 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                >
+                  {deleting ? "Deleting..." : "Confirm & Delete"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end">

@@ -162,3 +162,66 @@ fn test_archiver_snapshot_with_directory_lrcat_data() {
     assert!(found_data_sst, "Archive must contain RocksDB .sst from .lrcat-data folder");
     assert!(!found_preview, "Archive must exclude previews");
 }
+
+#[test]
+fn test_archiver_snapshot_with_nas_replication_and_hash_verification() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("Replicated-Catalog");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    let lrcat_path = catalog_dir.join("Replicated-Catalog.lrcat");
+    let conn = Connection::open(&lrcat_path).unwrap();
+    conn.execute("CREATE TABLE photos (id INTEGER, path TEXT);", []).unwrap();
+    conn.execute("INSERT INTO photos VALUES (1, 'IMG_0001.CR3');", []).unwrap();
+    drop(conn);
+
+    let nas_dir = dir.path().join("MockNAS");
+    fs::create_dir_all(&nas_dir).unwrap();
+
+    let report = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        true, // replicate_to_nas enabled
+        nas_dir.to_str().unwrap(),
+        1,
+        false,
+        |_progress| {},
+    );
+
+    assert!(report.is_ok(), "Snapshot with NAS replication must succeed: {:?}", report.err());
+    let rep = report.unwrap();
+    assert!(rep.nas_replicated, "Report must indicate NAS replicated");
+    assert!(rep.nas_backup_path.is_some(), "NAS backup path must be set");
+
+    let nas_backup_path = std::path::PathBuf::from(rep.nas_backup_path.unwrap());
+    assert!(nas_backup_path.exists(), "NAS backup file must exist");
+
+    // Verify sidecar on NAS
+    let nas_sidecar = nas_backup_path.with_extension("zst.blake3");
+    assert!(nas_sidecar.exists(), "NAS sidecar file must exist");
+    let sidecar_content = fs::read_to_string(&nas_sidecar).unwrap();
+    assert!(
+        sidecar_content.starts_with(&rep.blake3_hash),
+        "Sidecar must match BLAKE3 hash"
+    );
+
+    // Verify no temporary files or staging directories were leaked
+    for entry in fs::read_dir(&catalog_dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        assert!(
+            !name.starts_with(".tmp_"),
+            "Temporary file/dir leaked in catalog: {}",
+            name
+        );
+    }
+
+    let nas_catalog_dir = nas_dir.join("Replicated-Catalog");
+    for entry in fs::read_dir(&nas_catalog_dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        assert!(
+            !name.starts_with(".tmp_"),
+            "Temporary file/dir leaked on NAS: {}",
+            name
+        );
+    }
+}
+

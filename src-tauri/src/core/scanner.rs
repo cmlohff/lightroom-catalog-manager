@@ -34,9 +34,15 @@ pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<
                             continue;
                         }
 
-                        // Avoid processing backups as active catalogs
+                        // Avoid processing backups, temp staging, or temp restore directories as active catalogs
                         let path_str = path.to_string_lossy();
-                        if path_str.contains(r"\Backups\") || path_str.contains("/Backups/") {
+                        if path_str.contains(r"\Backups\")
+                            || path_str.contains("/Backups/")
+                            || path_str.contains(".tmp_staging_")
+                            || path_str.contains(".tmp_restore_")
+                            || path_str.contains(r"\.tmp_")
+                            || path_str.contains("/.tmp_")
+                        {
                             continue;
                         }
 

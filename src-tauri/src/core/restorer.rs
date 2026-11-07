@@ -1,3 +1,4 @@
+use crate::core::AutoCleanPath;
 use crate::core::integrity::{
     is_sqlite_database, verify_database_integrity, verify_rocksdb_structure,
 };
@@ -106,6 +107,7 @@ where
     // 3. Staging Extraction
     let temp_staging_dir = catalog_dir.join(format!(".tmp_restore_{}", uuid_v4()));
     fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
+    let _staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
 
     progress_callback(ProgressEvent {
         phase: "Extracting".to_string(),

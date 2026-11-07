@@ -25,6 +25,8 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
   onSuccess,
 }) => {
   const [replicateToNas, setReplicateToNas] = useState(nasReachable);
+  const [customPath, setCustomPath] = useState("");
+  const [useCustomLocation, setUseCustomLocation] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<SnapshotReport | null>(null);
@@ -38,10 +40,12 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
     setReport(null);
 
     try {
+      const hasCustomTarget = useCustomLocation && customPath.trim().length > 0;
       const result = await api.createSnapshot(
         {
           catalog_dir: catalog.catalog_dir,
-          replicate_to_nas: replicateToNas,
+          replicate_to_nas: (nasReachable && replicateToNas) || hasCustomTarget,
+          custom_nas_path: hasCustomTarget ? customPath.trim() : undefined,
         },
         (ev) => {
           setProgress(ev);
@@ -140,27 +144,63 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                   </div>
                 </div>
 
-                {/* NAS Replication Checkbox */}
-                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
-                  <input
-                    type="checkbox"
-                    id="replicateToNas"
-                    checked={replicateToNas}
-                    disabled={running || !nasReachable}
-                    onChange={(e) => setReplicateToNas(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
-                  />
-                  <div className="text-xs">
-                    <label htmlFor="replicateToNas" className="font-semibold text-white block cursor-pointer">
-                      Replicate to NAS Target ({nasPath})
-                    </label>
-                    <span className="text-gray-400">
-                      {nasReachable
-                        ? "Copies completed archive over SMB/UNC share with atomic temporary staging."
-                        : "NAS target is currently offline. You can still create a local backup."}
-                    </span>
+                {/* NAS Replication & Fallback Prompt */}
+                {nasReachable ? (
+                  <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
+                    <input
+                      type="checkbox"
+                      id="replicateToNas"
+                      checked={replicateToNas}
+                      disabled={running}
+                      onChange={(e) => setReplicateToNas(e.target.checked)}
+                      className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
+                    />
+                    <div className="text-xs">
+                      <label htmlFor="replicateToNas" className="font-semibold text-white block cursor-pointer">
+                        Replicate to NAS Target ({nasPath})
+                      </label>
+                      <span className="text-gray-400">
+                        Copies completed archive over SMB/UNC share with atomic temporary staging and BLAKE3 verification.
+                      </span>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-3.5 rounded-lg bg-brand-amber/10 border border-brand-amber/30 space-y-2.5">
+                    <div className="flex items-start space-x-2.5 text-brand-amber">
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <div className="text-xs">
+                        <span className="font-semibold block text-white">Default backup destination is offline</span>
+                        <p className="text-gray-300 mt-0.5">
+                          The target (<code className="font-mono text-brand-amber">{nasPath}</code>) is unreachable or disconnected.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-brand-amber/20 space-y-2">
+                      <label className="flex items-center space-x-2 text-xs text-white cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={useCustomLocation}
+                          disabled={running}
+                          onChange={(e) => setUseCustomLocation(e.target.checked)}
+                          className="rounded border-surface-border text-brand-amber focus:ring-0"
+                        />
+                        <span>Specify an alternative destination directory (external drive or network share):</span>
+                      </label>
+
+                      {useCustomLocation && (
+                        <input
+                          type="text"
+                          value={customPath}
+                          disabled={running}
+                          onChange={(e) => setCustomPath(e.target.value)}
+                          placeholder="e.g. D:\Backups or \\server\backup_share"
+                          className="w-full bg-surface-dark border border-surface-border rounded px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-brand-amber font-mono"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Progress Stepper & Bar */}
@@ -311,7 +351,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
               </button>
               <button
                 onClick={handleStartSnapshot}
-                disabled={running}
+                disabled={running || (useCustomLocation && !customPath.trim())}
                 className="px-5 py-2 rounded-lg bg-brand-emerald hover:bg-brand-emerald/90 text-black text-xs font-semibold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
               >
                 {running ? <Clock className="w-3.5 h-3.5 animate-spin" /> : <Archive className="w-3.5 h-3.5" />}
