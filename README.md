@@ -94,5 +94,5 @@ npm run build
 # or
 npm run publish
 # or via PowerShell
-.\publish.ps1
+.\scripts\publish.ps1
 ```

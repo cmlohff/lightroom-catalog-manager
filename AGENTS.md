@@ -14,7 +14,7 @@ For every successful production or release build of this project, you **MUST** p
    ```bash
    node scripts/publish.mjs
    ```
-   (or `.\publish.ps1` via PowerShell).
+   (or `.\scripts\publish.ps1` via PowerShell).
 2. **Versioned Executable Naming & Semantic Bumping:** The published executable filename **MUST** adhere to:
    ```text
    lightroom-catalog-manager_<MAJOR>.<MINOR>.<PATCH>.exe
