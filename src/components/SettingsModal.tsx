@@ -134,24 +134,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Zstandard Compression Level */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-gray-300 flex items-center justify-between">
-              <span>Zstandard Compression Level</span>
-              <span className="font-mono text-white font-bold">Level {settings.zstd_compression_level}</span>
-            </label>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="font-semibold text-gray-300">
+                Zstandard Multi-threaded Compression
+              </label>
+              <span className="font-mono text-brand-blue font-bold px-2 py-0.5 rounded bg-brand-blue/10 border border-brand-blue/30 text-[11px]">
+                Level {settings.zstd_compression_level}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setSettings({ ...settings, zstd_compression_level: 1 })}
+                className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
+                  settings.zstd_compression_level === 1
+                    ? "bg-brand-blue/20 border-brand-blue text-white shadow-sm"
+                    : "bg-surface-dark border-surface-border text-gray-400 hover:text-gray-200"
+                }`}
+              >
+                <div className="font-semibold text-[11px]">Fastest</div>
+                <div className="text-[10px] text-gray-500 font-mono">Level 1</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettings({ ...settings, zstd_compression_level: 3 })}
+                className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
+                  settings.zstd_compression_level === 3
+                    ? "bg-brand-blue/20 border-brand-blue text-white shadow-sm"
+                    : "bg-surface-dark border-surface-border text-gray-400 hover:text-gray-200"
+                }`}
+              >
+                <div className="font-semibold text-[11px]">Balanced</div>
+                <div className="text-[10px] text-gray-500 font-mono">Level 3 (Default)</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettings({ ...settings, zstd_compression_level: 9 })}
+                className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
+                  settings.zstd_compression_level === 9
+                    ? "bg-brand-blue/20 border-brand-blue text-white shadow-sm"
+                    : "bg-surface-dark border-surface-border text-gray-400 hover:text-gray-200"
+                }`}
+              >
+                <div className="font-semibold text-[11px]">Maximum</div>
+                <div className="text-[10px] text-gray-500 font-mono">Level 9</div>
+              </button>
+            </div>
+
             <input
               type="range"
               min="1"
               max="9"
               value={settings.zstd_compression_level}
               onChange={(e) => setSettings({ ...settings, zstd_compression_level: parseInt(e.target.value) || 3 })}
-              className="w-full accent-brand-blue cursor-pointer"
+              className="w-full accent-brand-blue cursor-pointer mt-1"
             />
-            <div className="flex justify-between text-[11px] text-gray-500">
-              <span>Level 1 (Fastest)</span>
-              <span>Level 3 (Default Balance)</span>
-              <span>Level 9 (High Ratio)</span>
-            </div>
+            <p className="text-[11px] text-gray-400">
+              Compression runs across all available CPU cores using native Zstandard multithreading (<code className="text-gray-300 font-mono">zstdmt</code>).
+            </p>
           </div>
 
           {/* Auto-Prune Checkbox */}

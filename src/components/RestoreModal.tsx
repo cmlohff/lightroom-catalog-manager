@@ -184,10 +184,22 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                       <Clock className="w-3.5 h-3.5 animate-spin" />
                       {progress?.message || "Restoring catalog..."}
                     </span>
+                    {progress?.rate_mb_s ? (
+                      <span className="font-mono text-gray-400">{progress.rate_mb_s.toFixed(1)} MB/s</span>
+                    ) : null}
                   </div>
 
                   <div className="w-full h-2 rounded-full bg-surface-dark border border-surface-border overflow-hidden">
-                    <div className="h-full bg-brand-blue animate-pulse w-full" />
+                    {progress && progress.total_bytes > 0 ? (
+                      <div
+                        className="h-full bg-brand-blue transition-all duration-300 ease-out"
+                        style={{
+                          width: `${Math.min(100, Math.max(5, Math.round((progress.bytes_processed / progress.total_bytes) * 100)))}%`,
+                        }}
+                      />
+                    ) : (
+                      <div className="h-full bg-brand-blue animate-pulse w-full" />
+                    )}
                   </div>
                 </div>
               )}

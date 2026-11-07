@@ -8,6 +8,47 @@ use chrono::Local;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+struct ProgressReader<R: Read, F: FnMut(u64, f32)> {
+    inner: R,
+    bytes_read: u64,
+    start_time: Instant,
+    last_update: Instant,
+    on_progress: F,
+}
+
+impl<R: Read, F: FnMut(u64, f32)> ProgressReader<R, F> {
+    fn new(inner: R, on_progress: F) -> Self {
+        let now = Instant::now();
+        Self {
+            inner,
+            bytes_read: 0,
+            start_time: now,
+            last_update: now,
+            on_progress,
+        }
+    }
+}
+
+impl<R: Read, F: FnMut(u64, f32)> Read for ProgressReader<R, F> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.bytes_read += n as u64;
+        let now = Instant::now();
+        if now.duration_since(self.last_update).as_millis() >= 100 {
+            self.last_update = now;
+            let elapsed_sec = self.start_time.elapsed().as_secs_f32();
+            let rate_mb_s = if elapsed_sec > 0.05 {
+                (self.bytes_read as f32 / (1024.0 * 1024.0)) / elapsed_sec
+            } else {
+                0.0
+            };
+            (self.on_progress)(self.bytes_read, rate_mb_s);
+        }
+        Ok(n)
+    }
+}
 
 pub fn execute_restore<F>(
     backup_file_path_str: &str,
@@ -84,10 +125,11 @@ where
                 .trim();
             if !expected_hash.is_empty() {
                 let mut hasher = blake3::Hasher::new();
-                let mut f = File::open(backup_path).map_err(|e| e.to_string())?;
-                let mut buf = [0u8; 64 * 1024];
+                let f = File::open(backup_path).map_err(|e| e.to_string())?;
+                let mut reader = std::io::BufReader::with_capacity(256 * 1024, f);
+                let mut buf = vec![0u8; 256 * 1024];
                 loop {
-                    let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+                    let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
                     if n == 0 {
                         break;
                     }
@@ -104,7 +146,8 @@ where
         }
     }
 
-    // 3. Staging Extraction
+    // 3. Staging Extraction with Real-time Progress Tracking
+    let total_archive_bytes = fs::metadata(backup_path).map(|m| m.len()).unwrap_or(0);
     let temp_staging_dir = catalog_dir.join(format!(".tmp_restore_{}", uuid_v4()));
     fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
     let _staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
@@ -112,7 +155,7 @@ where
     progress_callback(ProgressEvent {
         phase: "Extracting".to_string(),
         bytes_processed: 0,
-        total_bytes: 0,
+        total_bytes: total_archive_bytes,
         rate_mb_s: 0.0,
         message: "Decompressing and unpacking archive into staging area...".to_string(),
     });
@@ -120,7 +163,23 @@ where
     let extract_result = (|| -> Result<Vec<PathBuf>, String> {
         let archive_file = File::open(backup_path)
             .map_err(|e| format!("Failed to open backup file: {}", e))?;
-        let zstd_decoder = zstd::stream::Decoder::new(archive_file)
+        let buf_reader = std::io::BufReader::with_capacity(256 * 1024, archive_file);
+
+        let progress_reader = ProgressReader::new(buf_reader, |bytes_read, rate_mb_s| {
+            progress_callback(ProgressEvent {
+                phase: "Extracting".to_string(),
+                bytes_processed: bytes_read,
+                total_bytes: total_archive_bytes,
+                rate_mb_s,
+                message: format!(
+                    "Decompressing and unpacking archive ({:.1} MB / {:.1} MB)...",
+                    bytes_read as f32 / (1024.0 * 1024.0),
+                    total_archive_bytes as f32 / (1024.0 * 1024.0)
+                ),
+            });
+        });
+
+        let zstd_decoder = zstd::stream::Decoder::new(progress_reader)
             .map_err(|e| format!("Failed to initialize zstd decoder: {}", e))?;
         let mut tar_archive = tar::Archive::new(zstd_decoder);
 

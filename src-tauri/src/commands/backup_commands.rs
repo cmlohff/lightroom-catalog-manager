@@ -35,6 +35,8 @@ pub async fn create_snapshot(
             },
         )?;
 
+        crate::core::scanner::clear_dir_size_cache();
+
         // Auto prune if configured
         if settings.auto_prune_after_snapshot {
             let catalog_stem = &report.catalog_name;
@@ -75,14 +77,18 @@ pub async fn restore_snapshot(
     on_progress: Channel<ProgressEvent>,
 ) -> Result<RestoreReport, String> {
     tokio::task::spawn_blocking(move || {
-        execute_restore(
+        let res = execute_restore(
             &request.backup_file_path,
             &request.catalog_dir,
             true, // enforce_process_check
             |ev| {
                 let _ = on_progress.send(ev);
             },
-        )
+        );
+        if res.is_ok() {
+            crate::core::scanner::clear_dir_size_cache();
+        }
+        res
     })
     .await
     .map_err(|e| e.to_string())?

@@ -279,8 +279,14 @@ where
     }
 
     let hashing_writer = HashingWriter::new(local_file);
-    let zstd_encoder = zstd::stream::Encoder::new(hashing_writer, compression_level)
+    let mut zstd_encoder = zstd::stream::Encoder::new(hashing_writer, compression_level)
         .map_err(|e| format!("Failed to initialize zstd encoder: {}", e))?;
+
+    // Enable multithreading for large compression tasks
+    let workers = std::thread::available_parallelism()
+        .map(|n| (n.get() as u32).clamp(1, 8))
+        .unwrap_or(2);
+    let _ = zstd_encoder.multithread(workers);
 
     let mut tar_builder = tar::Builder::new(zstd_encoder);
 
@@ -417,10 +423,10 @@ where
                 let nas_sidecar_final_path = nas_catalog_dir.join(&sidecar_filename);
 
                 let copy_result = (|| -> Result<(), std::io::Error> {
-                    // Copy archive file
-                    let mut src_file = File::open(&local_backup_final_path)?;
-                    let mut dest_file = File::create(&nas_tmp_path)?;
-                    let mut buf = [0u8; 64 * 1024];
+                    // Copy archive file with high-throughput 256KB buffered stream
+                    let mut src_file = std::io::BufReader::with_capacity(256 * 1024, File::open(&local_backup_final_path)?);
+                    let mut dest_file = std::io::BufWriter::with_capacity(256 * 1024, File::create(&nas_tmp_path)?);
+                    let mut buf = vec![0u8; 256 * 1024];
                     loop {
                         let n = src_file.read(&mut buf)?;
                         if n == 0 {
@@ -429,14 +435,16 @@ where
                         dest_file.write_all(&buf[..n])?;
                     }
                     dest_file.flush()?;
-                    dest_file.sync_all()?;
-                    drop(dest_file);
+                    let inner_file = dest_file.into_inner()?;
+                    inner_file.sync_all()?;
+                    drop(inner_file);
 
                     // Re-read and hash the copied file on the NAS to verify network transit integrity
-                    let mut verify_nas_file = File::open(&nas_tmp_path)?;
+                    let verify_nas_file = File::open(&nas_tmp_path)?;
+                    let mut verify_reader = std::io::BufReader::with_capacity(256 * 1024, verify_nas_file);
                     let mut nas_hasher = blake3::Hasher::new();
                     loop {
-                        let n = verify_nas_file.read(&mut buf)?;
+                        let n = verify_reader.read(&mut buf)?;
                         if n == 0 {
                             break;
                         }
@@ -452,7 +460,7 @@ where
                             ),
                         ));
                     }
-                    drop(verify_nas_file);
+                    drop(verify_reader);
 
                     fs::rename(&nas_tmp_path, &nas_final_path)?;
                     nas_tmp_guard.disarm();

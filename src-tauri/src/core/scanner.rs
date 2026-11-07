@@ -2,9 +2,62 @@ use crate::core::process::is_catalog_locked;
 use crate::core::retention::clean_orphaned_tmp_files;
 use crate::models::CatalogInfo;
 use chrono::{DateTime, Local};
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, RwLock};
+use std::time::SystemTime;
 use walkdir::WalkDir;
+
+#[derive(Debug, Clone)]
+struct CachedDirSize {
+    mtime: Option<SystemTime>,
+    size: u64,
+}
+
+static DIR_SIZE_CACHE: LazyLock<RwLock<HashMap<PathBuf, CachedDirSize>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// Clears cached directory sizes to force a recalculation on subsequent scans.
+pub fn clear_dir_size_cache() {
+    if let Ok(mut cache) = DIR_SIZE_CACHE.write() {
+        cache.clear();
+    }
+}
+
+/// Computes the total recursive size of files in a directory with mtime-based in-memory caching.
+/// Avoids re-crawling hundreds of thousands of preview files if the directory has not changed.
+fn compute_cached_dir_size(dir_path: &Path) -> u64 {
+    let current_mtime = fs::metadata(dir_path).ok().and_then(|m| m.modified().ok());
+
+    if let Ok(cache) = DIR_SIZE_CACHE.read() {
+        if let Some(entry) = cache.get(dir_path) {
+            if entry.mtime.is_some() && entry.mtime == current_mtime {
+                return entry.size;
+            }
+        }
+    }
+
+    let calculated_size: u64 = WalkDir::new(dir_path)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum();
+
+    if let Ok(mut cache) = DIR_SIZE_CACHE.write() {
+        cache.insert(
+            dir_path.to_path_buf(),
+            CachedDirSize {
+                mtime: current_mtime,
+                size: calculated_size,
+            },
+        );
+    }
+
+    calculated_size
+}
 
 pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<Vec<CatalogInfo>, String> {
     if !root_dir.exists() {
@@ -63,13 +116,7 @@ pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<
                             if lrcat_data_path.is_file() {
                                 fs::metadata(&lrcat_data_path).map(|m| m.len()).unwrap_or(0)
                             } else if lrcat_data_path.is_dir() {
-                                WalkDir::new(&lrcat_data_path)
-                                    .into_iter()
-                                    .filter_map(|e| e.ok())
-                                    .filter(|e| e.file_type().is_file())
-                                    .filter_map(|e| e.metadata().ok())
-                                    .map(|m| m.len())
-                                    .sum()
+                                compute_cached_dir_size(&lrcat_data_path)
                             } else {
                                 0
                             }
@@ -77,20 +124,14 @@ pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<
                             0
                         };
 
-                        // Measure preview cache sizes on disk
+                        // Measure preview cache sizes on disk using mtime-cached directory sizing
                         let mut preview_size_bytes = 0;
                         for dir_entry in fs::read_dir(catalog_dir).into_iter().flatten().flatten() {
                             let p = dir_entry.path();
                             if p.is_dir() {
                                 if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
                                     if name.ends_with(".lrdata") {
-                                        for f in WalkDir::new(&p).into_iter().filter_map(|e| e.ok()) {
-                                            if f.file_type().is_file() {
-                                                if let Ok(m) = f.metadata() {
-                                                    preview_size_bytes += m.len();
-                                                }
-                                            }
-                                        }
+                                        preview_size_bytes += compute_cached_dir_size(&p);
                                     }
                                 }
                             }
