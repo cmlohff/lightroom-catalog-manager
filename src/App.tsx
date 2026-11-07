@@ -44,6 +44,57 @@ export function App() {
     }
   };
 
+  // Keyboard shortcuts (Esc to close drawers/modals, Ctrl+R / F5 to refresh)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSnapshotCatalog(null);
+        setRestoreCatalog(null);
+        setBackupsCatalog(null);
+        setIsSettingsOpen(false);
+      } else if ((e.ctrlKey && e.key.toLowerCase() === "r") || e.key === "F5") {
+        e.preventDefault();
+        handleRefresh();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [settings]);
+
+  // Window size persistence across restarts
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("lcm_window_size");
+      if (saved) {
+        const { width, height } = JSON.parse(saved);
+        if (width >= 960 && height >= 650) {
+          import("@tauri-apps/api/window").then(({ getCurrentWindow, LogicalSize }) => {
+            getCurrentWindow().setSize(new LogicalSize(width, height));
+          });
+        }
+      }
+    } catch {}
+
+    let resizeTimer: any;
+    const handleResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        try {
+          localStorage.setItem(
+            "lcm_window_size",
+            JSON.stringify({ width: window.innerWidth, height: window.innerHeight })
+          );
+        } catch {}
+      }, 300);
+    };
+
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      clearTimeout(resizeTimer);
+    };
+  }, []);
+
   // Poll environment periodically (e.g. detect when Lightroom opens or closes)
   useEffect(() => {
     const interval = setInterval(() => {
@@ -132,6 +183,7 @@ export function App() {
           catalog={snapshotCatalog}
           nasReachable={env?.nas_reachable || false}
           nasPath={settings?.nas_target_path || "Z:\\Photos\\_lightroom-catalog-backups"}
+          localFreeSpaceBytes={env?.local_free_space_bytes}
           onClose={() => setSnapshotCatalog(null)}
           onSuccess={() => {
             handleRefresh();

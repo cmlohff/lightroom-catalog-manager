@@ -8,6 +8,8 @@ import {
   AlertCircle,
   ShieldCheck,
   RotateCcw,
+  Copy,
+  Check,
 } from "lucide-react";
 import { BackupFileMeta, CatalogInfo, RetentionReport } from "../types";
 import { api } from "../services/ipc";
@@ -32,12 +34,40 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const [retentionReport, setRetentionReport] = useState<RetentionReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     description: string;
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleCopyPath = (path: string) => {
+    navigator.clipboard.writeText(path);
+    setCopiedPath(path);
+    setTimeout(() => setCopiedPath(null), 2000);
+  };
+
+  const formatRelativeTime = (dateStr: string): string => {
+    try {
+      const d = new Date(dateStr.replace(" ", "T"));
+      const now = new Date();
+      const diffMs = now.getTime() - d.getTime();
+      if (diffMs < 0) return "Just now";
+      const diffSec = Math.floor(diffMs / 1000);
+      if (diffSec < 60) return "Just now";
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}m ago`;
+      const diffHours = Math.floor(diffMin / 60);
+      if (diffHours < 24) return `${diffHours}h ago`;
+      const diffDays = Math.floor(diffHours / 24);
+      if (diffDays === 1) return "Yesterday";
+      if (diffDays < 30) return `${diffDays}d ago`;
+      return dateStr.split(" ")[0];
+    } catch {
+      return dateStr;
+    }
+  };
 
   useEffect(() => {
     if (catalog) {
@@ -262,7 +292,9 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                           {b.filename}
                         </span>
                         <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-0.5">
-                          <span>{b.created_at}</span>
+                          <span title={b.created_at} className="text-gray-300 font-medium">
+                            {formatRelativeTime(b.created_at)}
+                          </span>
                           <span>•</span>
                           <span className="font-mono text-gray-300">{formatBytes(b.size_bytes)}</span>
                           <span>•</span>
@@ -274,6 +306,18 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                     </div>
 
                     <div className="flex items-center space-x-1.5 flex-shrink-0 ml-3">
+                      <button
+                        onClick={() => handleCopyPath(b.path)}
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-card transition-colors"
+                        title="Copy full archive path"
+                      >
+                        {copiedPath === b.path ? (
+                          <Check className="w-4 h-4 text-brand-emerald" />
+                        ) : (
+                          <Copy className="w-4 h-4" />
+                        )}
+                      </button>
+
                       <button
                         onClick={() => {
                           onClose();

@@ -7,10 +7,9 @@ use std::path::{Path, PathBuf};
 #[tauri::command]
 pub async fn scan_catalogs(custom_root: Option<String>) -> Result<Vec<CatalogInfo>, String> {
     let settings = load_settings();
-    let root = custom_root
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(&settings.scan_root));
-    let nas_root = PathBuf::from(&settings.nas_target_path);
+    let root_str = custom_root.unwrap_or(settings.scan_root);
+    let root = PathBuf::from(normalize_windows_path(&root_str));
+    let nas_root = PathBuf::from(normalize_windows_path(&settings.nas_target_path));
 
     tokio::task::spawn_blocking(move || scan_catalogs_in_root(&root, &nas_root))
         .await
@@ -20,8 +19,9 @@ pub async fn scan_catalogs(custom_root: Option<String>) -> Result<Vec<CatalogInf
 #[tauri::command]
 pub async fn check_environment(custom_nas_path: Option<String>) -> Result<EnvironmentStatus, String> {
     let settings = load_settings();
-    let nas_target = custom_nas_path.unwrap_or(settings.nas_target_path);
-    let scan_root = settings.scan_root;
+    let raw_nas = custom_nas_path.unwrap_or(settings.nas_target_path);
+    let nas_target = normalize_windows_path(&raw_nas);
+    let scan_root = normalize_windows_path(&settings.scan_root);
 
     tokio::task::spawn_blocking(move || {
         let lightroom_running = is_lightroom_running();
@@ -60,12 +60,41 @@ pub fn update_settings(settings: AppSettings) -> Result<(), String> {
     save_settings(&settings)
 }
 
+pub fn normalize_windows_path(p: &str) -> String {
+    let trimmed = p.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let converted = trimmed.replace('/', "\\");
+    if converted.starts_with(r"\\") {
+        let rest = &converted[2..];
+        let segments: Vec<&str> = rest.split('\\').filter(|s| !s.is_empty()).collect();
+        format!(r"\\{}", segments.join("\\"))
+    } else {
+        converted
+    }
+}
+
 fn get_available_space(path: &Path) -> Option<u64> {
     #[cfg(windows)]
     {
+        use std::ffi::OsString;
         use std::os::windows::ffi::OsStrExt;
 
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // Find the nearest existing ancestor path if the target directory doesn't exist yet
+        let target = path
+            .ancestors()
+            .find(|p| p.exists())
+            .unwrap_or(path);
+
+        // Ensure trailing backslash for Windows drive root and UNC share root
+        let mut path_str = target.to_string_lossy().to_string();
+        if !path_str.ends_with('\\') {
+            path_str.push('\\');
+        }
+
+        let os_str = OsString::from(path_str);
+        let wide: Vec<u16> = os_str.encode_wide().chain(Some(0)).collect();
         let mut free_bytes_available: u64 = 0;
         let mut total_number_of_bytes: u64 = 0;
         let mut total_number_of_free_bytes: u64 = 0;
@@ -97,6 +126,7 @@ fn get_available_space(path: &Path) -> Option<u64> {
 
     #[cfg(not(windows))]
     {
+        let _ = path;
         None
     }
 }
