@@ -6,25 +6,21 @@ Whenever application code changes (Rust backend or React frontend) are completed
 `C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager`
 
 ### Requirements
-1. **Automated Publishing:** Run the build and publish workflow (which bumps the version across manifests, compiles the standalone `.exe`, and publishes it) via:
+1. **Automated Publishing:** Run the build and publish workflow (which bumps the version across manifests, compiles the standalone `.exe`, publishes it, and clears older release binaries from the destination directory) via:
    ```bash
-   npm run build
+   node scripts/publish.mjs --out "C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"
    ```
-   *(On Windows PowerShell 5.1, invoke `npm.cmd run build`.)*
-   or
-   ```bash
-   node scripts/publish.mjs
-   ```
-   (or `.\scripts\publish.ps1` via PowerShell).
+   *(Or set `LCM_PUBLISH_DIR="C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"` and run `npm.cmd run build` / `npm.cmd run build:minor` / `.\scripts\publish.ps1`.)*
 2. **Versioned Executable Naming & Semantic Bumping:** The published executable filename **MUST** adhere to:
    ```text
    lightroom-catalog-manager_<MAJOR>.<MINOR>.<PATCH>.exe
    ```
    (synchronized across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`).
-   - **Patch (`npm run build:patch` or default `npm run build`):** Bump `PATCH` for bug fixes, data safety checks, integrity guards, and maintenance.
-   - **Minor (`npm run build:minor`):** Bump `MINOR` when adding new features, extra drawer tools, settings, or backward-compatible capabilities.
-   - **Major (`npm run build:major`):** Bump `MAJOR` for architectural rewrites, breaking schema shifts, or major fundamental changes to what the application does.
-3. **Availability & Fallbacks:** If `C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager` is inaccessible or disconnected, alert the user and fall back to `./published/` while preserving the versioned naming convention.
+   - **Patch (`--patch` or default):** Bump `PATCH` for bug fixes, data safety checks, integrity guards, and maintenance.
+   - **Minor (`--minor`):** Bump `MINOR` when adding new features, extra drawer tools, settings, or backward-compatible capabilities.
+   - **Major (`--major`):** Bump `MAJOR` for architectural rewrites, breaking schema shifts, or major fundamental changes to what the application does.
+3. **Clear Older Releases:** After copying the new versioned executable, `scripts/publish.mjs` automatically deletes any older `lightroom-catalog-manager_*.exe` (and older installer `.exe`/`.msi`) files in the target release directory so only the latest release remains.
+4. **Availability & Fallbacks:** If `C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager` is inaccessible or disconnected, alert the user and fall back to `./published/` while preserving the versioned naming convention.
 
 ## Git Repository Synchronization
 

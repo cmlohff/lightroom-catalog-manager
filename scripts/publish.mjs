@@ -218,7 +218,26 @@ if (fs.existsSync(bundleDir)) {
   }
 }
 
-// 6. Completion Banner
+// 6. Remove older releases from the destination directory (keep only newly published artifacts)
+const publishedFileNames = new Set(publishedFiles.map((f) => f.name.toLowerCase()));
+const releaseFilePattern = /^(lightroom-catalog-manager(_\d+\.\d+\.\d+)?\.exe|lightroom catalog manager_\d+\.\d+\.\d+.*\.(exe|msi))$/i;
+const removedFiles = [];
+
+for (const entry of fs.readdirSync(activeTarget)) {
+  if (publishedFileNames.has(entry.toLowerCase())) continue;
+  if (!releaseFilePattern.test(entry)) continue;
+  const oldPath = path.join(activeTarget, entry);
+  try {
+    if (fs.statSync(oldPath).isFile()) {
+      fs.unlinkSync(oldPath);
+      removedFiles.push(entry);
+    }
+  } catch (err) {
+    console.warn(`[WARNING] Failed to remove older release "${entry}": ${err.message}`);
+  }
+}
+
+// 7. Completion Banner
 console.log('\n========================================');
 console.log(' Publication Succeeded!');
 console.log('========================================');
@@ -228,4 +247,8 @@ publishedFiles.forEach((file) => {
   console.log(`   Size:   ${formatBytes(file.size)} (${file.size.toLocaleString()} bytes)`);
   console.log(`   SHA256: ${file.sha256}`);
 });
+if (removedFiles.length > 0) {
+  console.log(`Cleared ${removedFiles.length} older release(s):`);
+  removedFiles.forEach((name) => console.log(` - Removed: ${name}`));
+}
 console.log('========================================\n');
