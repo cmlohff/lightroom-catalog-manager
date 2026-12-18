@@ -89,7 +89,7 @@ npm run tauri dev
 # 3. Run full Rust integration test suite
 cargo test --manifest-path src-tauri/Cargo.toml
 
-# 4. Build standalone executable and publish to Z:\Tools\lightroom-catalog-manager
+# 4. Build standalone executable and publish to C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager
 npm run build
 # or
 npm run publish

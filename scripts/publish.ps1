@@ -1,18 +1,18 @@
-<#
+﻿<#
 .SYNOPSIS
-    Builds and publishes Lightroom Catalog Manager executable to Z:\Tools\lightroom-catalog-manager.
+    Builds and publishes Lightroom Catalog Manager executable to C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager.
 .DESCRIPTION
     Compiles the frontend with Vite, runs Tauri release build, and copies the resulting .exe
-    to Z:\Tools\lightroom-catalog-manager (or a fallback folder if Z: is disconnected).
+    to C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager (or a fallback folder if unavailable).
 .PARAMETER TargetDir
-    Destination path for the published executable (default: Z:\Tools\lightroom-catalog-manager).
+    Destination path for the published executable (default: C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager).
 .PARAMETER SkipBuild
     Skip compilation and publish the existing release binary.
 .PARAMETER Bundle
     Build installers (NSIS/MSI) in addition to the standalone executable.
 #>
 param(
-    [string]$TargetDir = "Z:\Tools\lightroom-catalog-manager",
+    [string]$TargetDir = "C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager",
     [switch]$SkipBuild,
     [switch]$Bundle
 )

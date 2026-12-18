@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..');
 
-const defaultTargetDir = 'Z:\\Tools\\lightroom-catalog-manager';
+const defaultTargetDir = 'C:\\Users\\cmloh\\My Drive\\Software\\lightroom-catalog-manager';
 const fallbackTargetDir = path.resolve(projectRoot, 'published');
 
 // Parse CLI flags
