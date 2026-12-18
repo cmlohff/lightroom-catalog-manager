@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
   Ban,
@@ -10,6 +11,7 @@ import {
   Check,
   HelpCircle,
   Layers,
+  FolderOpen,
 } from "lucide-react";
 import {
   CatalogInfo,
@@ -18,6 +20,7 @@ import {
   SnapshotReport,
 } from "../types";
 import { api } from "../services/ipc";
+import { formatBytes } from "../utils/format";
 
 interface SnapshotModalProps {
   catalog: CatalogInfo | null;
@@ -56,6 +59,22 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
     navigator.clipboard.writeText(hash);
     setCopiedHash(true);
     setTimeout(() => setCopiedHash(false), 2000);
+  };
+
+  const handleBrowseCustomPath = async () => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: "Select Alternative Backup Destination",
+        defaultPath: customPath.trim() || undefined,
+      });
+      if (typeof selected === "string" && selected.trim().length > 0) {
+        setCustomPath(selected);
+      }
+    } catch (err: any) {
+      setError(typeof err === "string" ? err : err?.message || "Failed to open folder picker");
+    }
   };
 
   if (!catalog) return null;
@@ -136,14 +155,6 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
     }
   };
 
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return "0 B";
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB", "TB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-  };
-
   const getPhaseIndex = (phase?: string) => {
     switch (phase) {
       case "CheckingIntegrity":
@@ -177,14 +188,14 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
               <Archive className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-white">Create Verified Snapshot</h2>
-              <p className="text-xs text-gray-400 font-mono">{catalog.catalog_name}</p>
+              <h2 className="font-semibold text-base text-ink-primary">Create Verified Snapshot</h2>
+              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
             </div>
           </div>
           {!running && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -197,7 +208,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
             <>
               {/* Pre-flight Info */}
               <div className="space-y-3">
-                <p className="text-sm text-gray-300">
+                <p className="text-sm text-ink-secondary">
                   This snapshot runs a read-only SQLite integrity check, compacts database pages, and streams a
                   compressed Zstandard archive with a BLAKE3 verification sidecar.
                 </p>
@@ -207,42 +218,46 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                   <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 flex items-start space-x-2.5 text-xs text-brand-amber">
                     <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                     <div>
-                      <span className="font-semibold text-white block">Low Disk Space Warning</span>
-                      <span className="text-gray-300">
-                        Local drive has only <strong className="text-brand-amber font-mono">{formatBytes(localFreeSpaceBytes)}</strong> free space remaining. Ensure sufficient capacity before proceeding.
+                      <span className="font-semibold text-ink-primary block">Low Disk Space Warning</span>
+                      <span className="text-ink-secondary">
+                        Local drive has only{" "}
+                        <strong className="text-brand-amber font-mono">
+                          {formatBytes(localFreeSpaceBytes)}
+                        </strong>{" "}
+                        free space remaining. Ensure sufficient capacity before proceeding.
                       </span>
                     </div>
                   </div>
                 )}
 
                 <div className="p-3 rounded-lg bg-surface-dark border border-surface-border space-y-2 text-xs">
-                  <div className="flex justify-between text-gray-300">
+                  <div className="flex justify-between text-ink-secondary">
                     <span
-                      className="text-gray-400 flex items-center gap-1 cursor-help"
+                      className="text-ink-muted flex items-center gap-1 cursor-help"
                       title="Adobe Lightroom Classic database containing photo edits, ratings, collections, and metadata. Always protected and backed up."
                     >
                       Database Core:
-                      <HelpCircle className="w-3 h-3 text-gray-500 hover:text-gray-300" />
+                      <HelpCircle className="w-3 h-3 text-ink-muted hover:text-ink-primary" />
                     </span>
-                    <span className="font-mono text-white">
+                    <span className="font-mono text-ink-primary">
                       {formatBytes(catalog.lrcat_size_bytes + catalog.lrcat_data_size_bytes)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-gray-300">
+                  <div className="flex justify-between text-ink-secondary">
                     <span
-                      className="text-gray-400 flex items-center gap-1 cursor-help"
+                      className="text-ink-muted flex items-center gap-1 cursor-help"
                       title="Disposable thumbnail preview cache generated by Lightroom. Excluded from backups to save gigabytes of space; automatically regenerated by Lightroom on demand."
                     >
                       Preview Caches:
-                      <HelpCircle className="w-3 h-3 text-gray-500 hover:text-gray-300" />
+                      <HelpCircle className="w-3 h-3 text-ink-muted hover:text-ink-primary" />
                     </span>
                     <span className="font-mono text-brand-emerald">
                       {formatBytes(catalog.preview_size_bytes)} (Excluded)
                     </span>
                   </div>
-                  <div className="flex justify-between text-gray-300">
-                    <span className="text-gray-400">Destination:</span>
-                    <span className="font-mono text-gray-300 truncate max-w-xs">
+                  <div className="flex justify-between text-ink-secondary">
+                    <span className="text-ink-muted">Destination:</span>
+                    <span className="font-mono text-ink-secondary truncate max-w-xs">
                       {catalog.catalog_dir}\Backups\
                     </span>
                   </div>
@@ -261,10 +276,13 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                         className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
                       />
                       <div className="text-xs">
-                        <label htmlFor="replicateToNas" className="font-semibold text-white block cursor-pointer">
+                        <label
+                          htmlFor="replicateToNas"
+                          className="font-semibold text-ink-primary block cursor-pointer"
+                        >
                           Replicate to NAS Target ({nasPath})
                         </label>
-                        <span className="text-gray-400">
+                        <span className="text-ink-muted">
                           Copies completed archive over SMB/UNC share with atomic temporary staging and BLAKE3 verification.
                         </span>
                       </div>
@@ -283,7 +301,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                         <div className="text-xs">
                           <label
                             htmlFor="bundleSmartPreviews"
-                            className="font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+                            className="font-semibold text-ink-primary flex items-center gap-1.5 cursor-pointer"
                           >
                             <Layers className="w-3.5 h-3.5 text-brand-blue" />
                             Also update Smart Previews travel bundle on NAS
@@ -291,7 +309,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                               ({formatBytes(catalog.smart_previews_size_bytes)})
                             </span>
                           </label>
-                          <span className="text-gray-300">
+                          <span className="text-ink-secondary">
                             Packages <code className="font-mono">Smart Previews.lrdata</code> separately (Zstd level 1) for laptop checkouts without bloating regular catalog snapshots.
                           </span>
                         </div>
@@ -303,15 +321,24 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                     <div className="flex items-start space-x-2.5 text-brand-amber">
                       <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                       <div className="text-xs">
-                        <span className="font-semibold block text-white">Default backup destination is offline</span>
-                        <p className="text-gray-300 mt-0.5">
-                          The target (<code className="font-mono text-brand-amber">{nasPath}</code>) is unreachable or disconnected.
+                        <span className="font-semibold block text-ink-primary">
+                          Default backup destination is offline
+                        </span>
+                        <p className="text-ink-secondary mt-0.5">
+                          {nasPath ? (
+                            <>
+                              The target (<code className="font-mono text-brand-amber">{nasPath}</code>) is
+                              unreachable or disconnected.
+                            </>
+                          ) : (
+                            <>No NAS backup target is configured in Settings.</>
+                          )}
                         </p>
                       </div>
                     </div>
 
                     <div className="pt-2 border-t border-brand-amber/20 space-y-2">
-                      <label className="flex items-center space-x-2 text-xs text-white cursor-pointer">
+                      <label className="flex items-center space-x-2 text-xs text-ink-primary cursor-pointer">
                         <input
                           type="checkbox"
                           checked={useCustomLocation}
@@ -319,18 +346,31 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                           onChange={(e) => setUseCustomLocation(e.target.checked)}
                           className="rounded border-surface-border text-brand-amber focus:ring-0"
                         />
-                        <span>Specify an alternative destination directory (external drive or network share):</span>
+                        <span>
+                          Specify an alternative destination directory (external drive or network share):
+                        </span>
                       </label>
 
                       {useCustomLocation && (
-                        <input
-                          type="text"
-                          value={customPath}
-                          disabled={running}
-                          onChange={(e) => setCustomPath(e.target.value)}
-                          placeholder="e.g. D:\Backups or \\server\backup_share"
-                          className="w-full bg-surface-dark border border-surface-border rounded px-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-brand-amber font-mono"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={customPath}
+                            disabled={running}
+                            onChange={(e) => setCustomPath(e.target.value)}
+                            placeholder="e.g. D:\Backups or \\server\backup_share"
+                            className="flex-1 min-w-0 bg-surface-dark border border-surface-border rounded-lg px-3 py-1.5 text-xs text-ink-primary placeholder-ink-muted focus:outline-none focus:border-brand-amber font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={running}
+                            onClick={handleBrowseCustomPath}
+                            className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 flex-shrink-0 transition-colors disabled:opacity-40"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            Browse...
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -341,7 +381,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
               {running && (
                 <div className="space-y-4 pt-2">
                   <div className="space-y-2">
-                    <div className="flex justify-between items-center text-xs text-gray-300 gap-2">
+                    <div className="flex justify-between items-center text-xs text-ink-secondary gap-2">
                       <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
                         <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
                         <span className="truncate">
@@ -350,7 +390,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                             : progress?.message || "Preparing snapshot..."}
                         </span>
                       </span>
-                      <div className="flex items-center gap-2 font-mono text-[11px] text-gray-400 flex-shrink-0">
+                      <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted flex-shrink-0">
                         {progress && progress.total_bytes > 0 && (
                           <span>
                             {Math.min(
@@ -391,21 +431,21 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
                   {/* Phases Checklist */}
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 1 ? "text-white" : "text-gray-500"}`}>
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 1 ? "text-brand-emerald" : "text-gray-600"}`} />
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 1 ? "text-ink-primary" : "text-ink-muted"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 1 ? "text-brand-emerald" : "text-ink-muted/50"}`} />
                       <span>1. SQLite Integrity Check</span>
                     </div>
-                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 2 ? "text-white" : "text-gray-500"}`}>
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 2 ? "text-brand-emerald" : "text-gray-600"}`} />
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 2 ? "text-ink-primary" : "text-ink-muted"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 2 ? "text-brand-emerald" : "text-ink-muted/50"}`} />
                       <span>2. Page Compaction</span>
                     </div>
-                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 3 ? "text-white" : "text-gray-500"}`}>
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 3 ? "text-brand-emerald" : "text-gray-600"}`} />
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 3 ? "text-ink-primary" : "text-ink-muted"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 3 ? "text-brand-emerald" : "text-ink-muted/50"}`} />
                       <span>3. Zstd Streaming</span>
                     </div>
-                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 4 ? "text-white" : "text-gray-500"}`}>
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 4 ? "text-brand-emerald" : "text-gray-600"}`} />
-                      <span>4. Local & NAS Commit</span>
+                    <div className={`flex items-center gap-2 ${currentPhaseIdx >= 4 ? "text-ink-primary" : "text-ink-muted"}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${currentPhaseIdx >= 4 ? "text-brand-emerald" : "text-ink-muted/50"}`} />
+                      <span>4. Local &amp; NAS Commit</span>
                     </div>
                   </div>
                 </div>
@@ -416,11 +456,11 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
           {/* Success Report */}
           {report && (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-white flex items-start space-x-3">
+              <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-ink-primary flex items-start space-x-3">
                 <CheckCircle2 className="w-6 h-6 text-brand-emerald flex-shrink-0 mt-0.5" />
                 <div>
                   <h3 className="font-semibold text-sm">Snapshot Created Successfully</h3>
-                  <p className="text-xs text-gray-300 mt-0.5">
+                  <p className="text-xs text-ink-secondary mt-0.5">
                     Completed in {report.duration_seconds.toFixed(1)}s with verified database integrity.
                   </p>
                 </div>
@@ -435,8 +475,8 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
               <div className="p-4 rounded-xl bg-surface-dark border border-surface-border space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Compressed Archive:</span>
-                  <span className="font-mono text-white font-semibold">
+                  <span className="text-ink-muted">Compressed Archive:</span>
+                  <span className="font-mono text-ink-primary font-semibold">
                     {formatBytes(report.compressed_bytes)} (
                     <span className="text-brand-emerald">
                       {((1 - report.compression_ratio) * 100).toFixed(0)}% smaller
@@ -446,14 +486,14 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                 </div>
 
                 <div className="flex justify-between items-center">
-                  <span className="text-gray-400">BLAKE3 Checksum:</span>
+                  <span className="text-ink-muted">BLAKE3 Checksum:</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-gray-300" title={report.blake3_hash}>
+                    <span className="font-mono text-ink-secondary" title={report.blake3_hash}>
                       {report.blake3_hash.slice(0, 16)}...
                     </span>
                     <button
                       onClick={() => handleCopyHash(report.blake3_hash)}
-                      className="p-1 rounded text-gray-400 hover:text-white hover:bg-surface-card transition-colors"
+                      className="p-1 rounded text-ink-muted hover:text-ink-primary hover:bg-surface-card transition-colors"
                       title="Copy full BLAKE3 checksum"
                     >
                       {copiedHash ? (
@@ -466,15 +506,15 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                 </div>
 
                 <div className="flex justify-between pt-2 border-t border-surface-border/60">
-                  <span className="text-gray-400">Local Archive:</span>
-                  <span className="font-mono text-gray-300 truncate max-w-xs" title={report.local_backup_path}>
+                  <span className="text-ink-muted">Local Archive:</span>
+                  <span className="font-mono text-ink-secondary truncate max-w-xs" title={report.local_backup_path}>
                     {report.local_backup_path}
                   </span>
                 </div>
 
                 {report.nas_backup_path && (
                   <div className="flex justify-between">
-                    <span className="text-gray-400">NAS SMB Copy:</span>
+                    <span className="text-ink-muted">NAS SMB Copy:</span>
                     <span className="font-mono text-brand-emerald truncate max-w-xs" title={report.nas_backup_path}>
                       {report.nas_backup_path}
                     </span>
@@ -483,7 +523,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
                 {spReport && (
                   <div className="flex justify-between pt-2 border-t border-surface-border/60">
-                    <span className="text-gray-400">Smart Previews Bundle:</span>
+                    <span className="text-ink-muted">Smart Previews Bundle:</span>
                     <span className="font-mono text-brand-blue truncate max-w-xs" title={spReport.path}>
                       {spReport.filename} ({formatBytes(spReport.compressed_bytes)})
                     </span>
@@ -495,13 +535,13 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
           {/* Cancelled Neutral Banner */}
           {cancelled && (
-            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-gray-200 flex items-start space-x-3">
-              <Ban className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-ink-secondary flex items-start space-x-3">
+              <Ban className="w-5 h-5 text-ink-muted flex-shrink-0 mt-0.5" />
               <div>
-                <h3 className="font-semibold text-sm text-white">
+                <h3 className="font-semibold text-sm text-ink-primary">
                   Cancelled — temporary files cleaned up
                 </h3>
-                <p className="text-xs text-gray-400 mt-0.5">
+                <p className="text-xs text-ink-muted mt-0.5">
                   The snapshot was stopped safely. Your live Lightroom catalog and existing backups
                   were not modified.
                 </p>
@@ -511,12 +551,12 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
           {/* Error Message */}
           {error && (
-            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-white space-y-2">
+            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-ink-primary space-y-2">
               <div className="flex items-center space-x-2 text-brand-alert">
                 <AlertTriangle className="w-5 h-5 flex-shrink-0" />
                 <h3 className="font-semibold text-sm">Snapshot Aborted</h3>
               </div>
-              <p className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{error}</p>
+              <p className="text-xs text-ink-secondary font-mono whitespace-pre-wrap">{error}</p>
             </div>
           )}
         </div>
@@ -526,7 +566,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
           {report || error || cancelled ? (
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors"
             >
               Done
             </button>
@@ -534,7 +574,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
             <button
               onClick={handleCancelOperation}
               disabled={cancelling}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-gray-200 hover:text-white text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-ink-secondary hover:text-ink-primary text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5"
             >
               <Ban className="w-3.5 h-3.5 text-brand-alert" />
               {cancelling ? "Cancelling..." : "Cancel"}
@@ -543,7 +583,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
             <>
               <button
                 onClick={onClose}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
+                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
               >
                 Cancel
               </button>

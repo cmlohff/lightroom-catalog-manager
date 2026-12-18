@@ -8,7 +8,19 @@ fn test_default_app_settings() {
     assert_eq!(settings.zstd_compression_level, 3);
     assert!(settings.auto_prune_after_snapshot);
     assert!(settings.dark_mode);
-    assert!(settings.scan_root.contains("Lightroom Catalogs"));
+    assert_eq!(settings.nas_target_path, "");
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        if !profile.trim().is_empty() {
+            assert!(
+                settings.scan_root.ends_with(r"Pictures\Lightroom")
+                    || settings.scan_root.ends_with("Pictures/Lightroom"),
+                "Expected portable Pictures\\Lightroom default, got: {}",
+                settings.scan_root
+            );
+        }
+    } else {
+        assert_eq!(settings.scan_root, "");
+    }
 }
 
 #[test]

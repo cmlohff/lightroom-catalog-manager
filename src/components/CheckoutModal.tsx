@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { BackupFileMeta, CatalogInfo, CheckoutReport, ProgressEvent } from "../types";
 import { api } from "../services/ipc";
+import { formatBytes } from "../utils/format";
 
 interface CheckoutModalProps {
   catalog: CatalogInfo | null;
@@ -57,14 +58,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   }, [catalog]);
 
   if (!catalog) return null;
-
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return "0 B";
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB", "TB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-  };
 
   const handleCheckout = async () => {
     const opId = crypto.randomUUID();
@@ -140,14 +133,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <CloudDownload className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-white">Check Out Catalog to This PC</h2>
-              <p className="text-xs text-gray-400 font-mono">{catalog.catalog_name}</p>
+              <h2 className="font-semibold text-base text-ink-primary">Check Out Catalog to This PC</h2>
+              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
             </div>
           </div>
           {!running && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -158,7 +151,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         <div className="p-6 space-y-4 text-xs">
           {!report && !error && !cancelled && (
             <>
-              <p className="text-sm text-gray-300">
+              <p className="text-sm text-ink-secondary">
                 Acquires an exclusive NAS checkout lease for this PC and restores the latest verified NAS
                 backup locally so you can edit safely offline.
               </p>
@@ -166,14 +159,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               {/* Source & Destination Info */}
               <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-2">
                 <div className="flex justify-between items-center">
-                  <span className="text-gray-400 flex items-center gap-1.5">
+                  <span className="text-ink-muted flex items-center gap-1.5">
                     <Server className="w-3.5 h-3.5 text-brand-blue" />
                     Source NAS Backup:
                   </span>
                   {loadingMeta ? (
-                    <span className="text-gray-400 font-mono">Loading...</span>
+                    <span className="text-ink-muted font-mono">Loading...</span>
                   ) : latestNasBackup ? (
-                    <span className="font-mono text-white">
+                    <span className="font-mono text-ink-primary">
                       {latestNasBackup.created_at} ({formatBytes(latestNasBackup.size_bytes)})
                     </span>
                   ) : (
@@ -182,12 +175,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
 
                 <div className="flex justify-between items-center">
-                  <span className="text-gray-400 flex items-center gap-1.5">
+                  <span className="text-ink-muted flex items-center gap-1.5">
                     <FolderOpen className="w-3.5 h-3.5 text-brand-emerald" />
                     Local Destination:
                   </span>
                   <span
-                    className="font-mono text-gray-200 truncate max-w-[280px]"
+                    className="font-mono text-ink-secondary truncate max-w-[280px]"
                     title={catalog.catalog_dir}
                   >
                     {catalog.catalog_dir}
@@ -197,8 +190,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
               {/* Optional Trip Note */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-gray-300 block">
-                  Trip / Checkout Note <span className="text-gray-500 font-normal">(Optional)</span>
+                <label className="font-semibold text-ink-secondary block">
+                  Trip / Checkout Note <span className="text-ink-muted font-normal">(Optional)</span>
                 </label>
                 <input
                   type="text"
@@ -206,7 +199,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   disabled={running}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="e.g. AirVenture 2026"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white placeholder-gray-500 focus:outline-none focus:border-brand-blue"
+                  className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted focus:outline-none focus:border-brand-blue"
                 />
               </div>
 
@@ -225,8 +218,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     htmlFor="includeSmartPreviewsCheckout"
                     className={`font-semibold flex items-center gap-1.5 ${
                       catalog.nas_smart_previews_available
-                        ? "text-white cursor-pointer"
-                        : "text-gray-500"
+                        ? "text-ink-primary cursor-pointer"
+                        : "text-ink-muted"
                     }`}
                   >
                     <Layers className="w-3.5 h-3.5 text-brand-blue" />
@@ -237,7 +230,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </span>
                     )}
                   </label>
-                  <p className="text-[11px] text-gray-400 mt-0.5">
+                  <p className="text-[11px] text-ink-muted mt-0.5">
                     {catalog.nas_smart_previews_available
                       ? "Downloads and verifies the Smart Previews archive so you can develop photos without raw originals."
                       : "No Smart Previews bundle is currently stored on the NAS for this catalog."}
@@ -248,7 +241,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               {/* Progress */}
               {running && (
                 <div className="space-y-2 pt-2">
-                  <div className="flex justify-between items-center text-gray-300 gap-2">
+                  <div className="flex justify-between items-center text-ink-secondary gap-2">
                     <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
                       <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
                       <span className="truncate">
@@ -257,7 +250,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           : progress?.message || "Starting checkout..."}
                       </span>
                     </span>
-                    <div className="flex items-center gap-2 font-mono text-[11px] text-gray-400 flex-shrink-0">
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted flex-shrink-0">
                       {progress && progress.total_bytes > 0 && (
                         <span>
                           {progressPct}% ({formatBytes(progress.bytes_processed)} /{" "}
@@ -289,13 +282,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           {/* Success Report */}
           {report && (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-brand-blue/10 border border-brand-blue/30 text-white flex items-start space-x-3">
+              <div className="p-4 rounded-xl bg-brand-blue/10 border border-brand-blue/30 text-ink-primary flex items-start space-x-3">
                 <CheckCircle2 className="w-6 h-6 text-brand-blue flex-shrink-0 mt-0.5" />
                 <div>
                   <h3 className="font-semibold text-sm">Catalog Checked Out to This PC</h3>
-                  <p className="text-xs text-gray-300 mt-0.5">
+                  <p className="text-xs text-ink-secondary mt-0.5">
                     Exclusive NAS lease acquired and catalog verified at{" "}
-                    <code className="font-mono text-white">{report.local_catalog_dir}</code>.
+                    <code className="font-mono text-ink-primary">{report.local_catalog_dir}</code>.
                   </p>
                 </div>
               </div>
@@ -309,19 +302,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
               <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Base Backup:</span>
-                  <span className="font-mono text-gray-200">{report.lease.base_backup_filename}</span>
+                  <span className="text-ink-muted">Base Backup:</span>
+                  <span className="font-mono text-ink-secondary">{report.lease.base_backup_filename}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Smart Previews:</span>
+                  <span className="text-ink-muted">Smart Previews:</span>
                   <span className="font-mono text-brand-emerald">
                     {report.smart_previews_extracted ? "Extracted & Verified" : "Not Included"}
                   </span>
                 </div>
                 {report.lease.note && (
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Trip Note:</span>
-                    <span className="text-white">{report.lease.note}</span>
+                    <span className="text-ink-muted">Trip Note:</span>
+                    <span className="text-ink-primary">{report.lease.note}</span>
                   </div>
                 )}
               </div>
@@ -330,13 +323,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
           {/* Cancelled */}
           {cancelled && (
-            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-gray-200 flex items-start space-x-3">
-              <Ban className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-ink-secondary flex items-start space-x-3">
+              <Ban className="w-5 h-5 text-ink-muted flex-shrink-0 mt-0.5" />
               <div>
-                <h3 className="font-semibold text-sm text-white">
+                <h3 className="font-semibold text-sm text-ink-primary">
                   Cancelled — temporary files cleaned up
                 </h3>
-                <p className="text-xs text-gray-400 mt-0.5">
+                <p className="text-xs text-ink-muted mt-0.5">
                   Checkout was cancelled and the NAS checkout lease was automatically rolled back.
                 </p>
               </div>
@@ -345,12 +338,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
           {/* Error */}
           {error && (
-            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-white space-y-2">
+            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-ink-primary space-y-2">
               <div className="flex items-center space-x-2 text-brand-alert">
                 <AlertTriangle className="w-5 h-5 flex-shrink-0" />
                 <h3 className="font-semibold text-sm">Checkout Failed</h3>
               </div>
-              <p className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{error}</p>
+              <p className="text-xs text-ink-secondary font-mono whitespace-pre-wrap">{error}</p>
             </div>
           )}
         </div>
@@ -360,7 +353,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           {report || error || cancelled ? (
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors"
             >
               Done
             </button>
@@ -368,7 +361,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <button
               onClick={handleCancelOperation}
               disabled={cancelling || progress?.phase === "Promoting"}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-gray-200 hover:text-white text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-ink-secondary hover:text-ink-primary text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
             >
               <Ban className="w-3.5 h-3.5 text-brand-alert" />
               {progress?.phase === "Promoting"
@@ -381,7 +374,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <>
               <button
                 onClick={onClose}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
+                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
               >
                 Cancel
               </button>

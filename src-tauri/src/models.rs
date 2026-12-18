@@ -1,5 +1,20 @@
 use serde::{Deserialize, Serialize};
 
+pub fn default_scan_root() -> String {
+    std::env::var("USERPROFILE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(|home| {
+            std::path::PathBuf::from(home)
+                .join("Pictures")
+                .join("Lightroom")
+                .to_string_lossy()
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 pub fn default_machine_name() -> String {
     std::env::var("COMPUTERNAME")
         .ok()
@@ -25,8 +40,8 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            scan_root: r"C:\Lightroom Catalogs".to_string(),
-            nas_target_path: r"Z:\Photos\_lightroom-catalog-backups".to_string(),
+            scan_root: default_scan_root(),
+            nas_target_path: String::new(),
             retention_count: 3,
             zstd_compression_level: 3,
             auto_prune_after_snapshot: true,

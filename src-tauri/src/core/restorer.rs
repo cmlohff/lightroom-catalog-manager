@@ -243,7 +243,6 @@ where
     let extracted_files = match extract_result {
         Ok(files) => files,
         Err(e) => {
-            let _ = fs::remove_dir_all(&temp_staging_dir);
             if e == crate::core::progress::OPERATION_CANCELLED {
                 return Err(e);
             }
@@ -272,14 +271,12 @@ where
             if ext.eq_ignore_ascii_case("lrcat") {
                 staged_lrcat = Some(file.clone());
                 if let Err(e) = verify_database_integrity(file) {
-                    let _ = fs::remove_dir_all(&temp_staging_dir);
                     return Err(format!("Extracted .lrcat failed integrity check: {}", e));
                 }
                 lrcat_verified = true;
             } else if ext.eq_ignore_ascii_case("lrcat-data") {
                 if file.is_file() && is_sqlite_database(file) {
                     if let Err(e) = verify_database_integrity(file) {
-                        let _ = fs::remove_dir_all(&temp_staging_dir);
                         return Err(format!("Extracted .lrcat-data failed integrity check: {}", e));
                     }
                     data_store_verified = true;
@@ -291,7 +288,6 @@ where
                             data_file_count = cnt;
                         }
                         Err(e) => {
-                            let _ = fs::remove_dir_all(&temp_staging_dir);
                             return Err(format!("Extracted RocksDB .lrcat-data failed structural check: {}", e));
                         }
                     }
@@ -303,7 +299,6 @@ where
     let staged_lrcat_path = match staged_lrcat {
         Some(p) => p,
         None => {
-            let _ = fs::remove_dir_all(&temp_staging_dir);
             return Err("No .lrcat file found inside the extracted backup archive!".to_string());
         }
     };
@@ -316,7 +311,6 @@ where
     // Validate that if a primary catalog already exists in this folder, the archive matches it
     if let Some(ref existing) = existing_lrcat_stem {
         if existing != target_catalog_name {
-            let _ = fs::remove_dir_all(&temp_staging_dir);
             return Err(format!(
                 "Catalog name mismatch! Target folder contains '{}.lrcat', but the selected backup is for '{}.lrcat'. Restoring this backup into a different catalog's directory would cause catalog and preview mismatches.",
                 existing, target_catalog_name
@@ -331,12 +325,10 @@ where
 
     // Check process and lock state immediately before Step 5 (quarantine & live file promotion)
     if enforce_process_check && is_lightroom_running() {
-        let _ = fs::remove_dir_all(&temp_staging_dir);
         return Err("Adobe Lightroom was launched during extraction. Restoration aborted before modifying any catalog files.".to_string());
     }
 
     if is_catalog_locked(catalog_dir, target_catalog_name) {
-        let _ = fs::remove_dir_all(&temp_staging_dir);
         return Err(format!(
             "Catalog '{}.lrcat' became locked during extraction. Restoration aborted before modifying any catalog files.",
             target_catalog_name
@@ -397,7 +389,6 @@ where
         if live.exists() {
             if let Err(e) = fs::rename(live, quarantined) {
                 rollback_quarantined_paths(&quarantined_pairs, &temp_staging_dir);
-                let _ = fs::remove_dir_all(&temp_staging_dir);
                 return Err(format!("Failed to quarantine {}: {}", label, e));
             }
             quarantined_paths.push(quarantined.to_string_lossy().to_string());
@@ -439,12 +430,10 @@ where
         // Automatic Rollback: clear any partially promoted live paths before restoring quarantined originals
         // so Windows fs::rename never fails with AlreadyExists.
         rollback_quarantined_paths(&quarantined_pairs, &temp_staging_dir);
-        let _ = fs::remove_dir_all(&temp_staging_dir);
         return Err(format!("File promotion failed: {}. Quarantined catalog rolled back cleanly.", e));
     }
 
-    // Clean up staging directory
-    let _ = fs::remove_dir_all(&temp_staging_dir);
+    // _staging_guard cleans up temp_staging_dir automatically on drop
 
     progress_callback(ProgressEvent {
         phase: "Complete".to_string(),

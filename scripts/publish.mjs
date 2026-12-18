@@ -10,8 +10,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..');
 
-const defaultTargetDir = 'C:\\Users\\cmloh\\My Drive\\Software\\lightroom-catalog-manager';
 const fallbackTargetDir = path.resolve(projectRoot, 'published');
+const defaultTargetDir = process.env.LCM_PUBLISH_DIR?.trim() || fallbackTargetDir;
 
 // Parse CLI flags
 const args = process.argv.slice(2);
@@ -24,7 +24,7 @@ let customVersion = null;
 
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
-  if (arg === '--target' && args[i + 1]) {
+  if ((arg === '--out' || arg === '--target') && args[i + 1]) {
     targetDir = args[++i];
   } else if (arg === '--no-build') {
     skipBuild = true;

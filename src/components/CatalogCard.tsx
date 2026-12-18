@@ -18,11 +18,13 @@ import {
   Layers,
 } from "lucide-react";
 import { CatalogInfo } from "../types";
+import { formatBytes } from "../utils/format";
 
 interface CatalogCardProps {
   catalog: CatalogInfo;
   disabled: boolean;
   nasReachable: boolean;
+  nasTargetPath?: string;
   onSnapshot: (catalog: CatalogInfo) => void;
   onRestore: (catalog: CatalogInfo) => void;
   onViewBackups: (catalog: CatalogInfo) => void;
@@ -36,6 +38,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
   catalog,
   disabled,
   nasReachable,
+  nasTargetPath,
   onSnapshot,
   onRestore,
   onViewBackups,
@@ -44,14 +47,6 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
   onPullCheckin,
   onForceRelease,
 }) => {
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return "0 B";
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB", "TB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-  };
-
   const formatShortDate = (iso: string) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso.split("T")[0];
@@ -67,9 +62,13 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
   const canCheckout =
     !disabled && !catalog.is_locked && nasReachable && catalog.nas_backup_count > 0;
 
+  const nasTooltip = nasTargetPath?.trim()
+    ? `NAS backup target (${nasTargetPath.trim()})`
+    : "NAS backup target";
+
   return (
     <div
-      className={`bg-surface-card border rounded-xl p-5 shadow-sm hover:border-gray-500/40 transition-all flex flex-col justify-between ${
+      className={`bg-surface-card border rounded-xl p-5 shadow-sm hover:border-ink-muted/40 transition-all flex flex-col justify-between ${
         isCheckedOutHere
           ? "border-brand-blue/50"
           : isCheckedOutElsewhere
@@ -86,7 +85,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             <div
               className={`p-2 rounded-lg border flex-shrink-0 ${
                 catalog.is_nas_only
-                  ? "bg-purple-500/10 text-purple-400 border-purple-500/20"
+                  ? "bg-purple-500/10 text-purple-500 dark:text-purple-400 border-purple-500/20"
                   : "bg-brand-blue/10 text-brand-blue border-brand-blue/20"
               }`}
             >
@@ -97,7 +96,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="font-semibold text-base text-white tracking-tight flex items-center gap-2 truncate">
+              <h2 className="font-semibold text-base text-ink-primary tracking-tight flex items-center gap-2 truncate">
                 <span className="truncate">{catalog.catalog_name}</span>
                 {catalog.is_locked && (
                   <span className="flex-shrink-0 flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-brand-amber/20 text-brand-amber border border-brand-amber/30">
@@ -106,7 +105,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 )}
               </h2>
               <p
-                className="text-xs text-gray-400 font-mono truncate"
+                className="text-xs text-ink-muted font-mono truncate"
                 title={catalog.catalog_dir}
               >
                 {catalog.is_nas_only ? `Target: ${catalog.catalog_dir}` : catalog.catalog_dir}
@@ -116,13 +115,13 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
             {catalog.is_nas_only && (
-              <span className="text-[11px] px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300 font-medium">
+              <span className="text-[11px] px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium">
                 NAS Only
               </span>
             )}
             {catalog.has_local_presets && (
               <span
-                className="text-[11px] px-2 py-0.5 rounded bg-surface-dark border border-surface-border text-gray-300 flex items-center gap-1"
+                className="text-[11px] px-2 py-0.5 rounded bg-surface-dark border border-surface-border text-ink-secondary flex items-center gap-1"
                 title="Contains custom presets in 'Lightroom Settings/' folder"
               >
                 <Sliders className="w-3 h-3 text-brand-emerald" /> Presets
@@ -133,18 +132,18 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
 
         {/* Checkout Status Banners */}
         {isCheckedOutHere && (
-          <div className="mb-3 px-3 py-2 rounded-lg bg-brand-blue/15 border border-brand-blue/35 text-brand-blue text-xs space-y-0.5">
+          <div className="mb-3 px-3 py-2 rounded-lg bg-brand-blue/10 border border-brand-blue/35 text-brand-blue text-xs space-y-0.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold flex items-center gap-1.5 text-white">
+              <span className="font-semibold flex items-center gap-1.5 text-ink-primary">
                 <Laptop className="w-3.5 h-3.5 text-brand-blue flex-shrink-0" />
                 Checked Out to This PC
               </span>
-              <span className="text-[10px] text-gray-300 font-mono">
+              <span className="text-[10px] text-ink-secondary font-mono">
                 {formatShortDate(status.lease.checked_out_at)}
               </span>
             </div>
             {status.lease.note && (
-              <p className="text-[11px] text-blue-200 truncate" title={status.lease.note}>
+              <p className="text-[11px] text-ink-secondary truncate" title={status.lease.note}>
                 Note: {status.lease.note}
               </p>
             )}
@@ -157,20 +156,21 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
               <span className="font-medium flex items-center gap-1.5 min-w-0">
                 <Lock className="w-3.5 h-3.5 flex-shrink-0" />
                 <span className="truncate">
-                  Checked Out to <strong className="text-white">{status.lease.checked_out_by_name}</strong> (
+                  Checked Out to{" "}
+                  <strong className="text-ink-primary">{status.lease.checked_out_by_name}</strong> (
                   {formatShortDate(status.lease.checked_out_at)})
                 </span>
               </span>
               <button
                 onClick={() => onForceRelease(catalog)}
-                className="text-[11px] underline text-gray-300 hover:text-white flex items-center gap-0.5 flex-shrink-0"
+                className="text-[11px] underline text-ink-secondary hover:text-ink-primary flex items-center gap-0.5 flex-shrink-0"
                 title="Emergency lease recovery"
               >
                 <Unlock className="w-3 h-3" /> Force Release
               </button>
             </div>
             {status.lease.note && (
-              <p className="text-[11px] text-amber-200/80 truncate" title={status.lease.note}>
+              <p className="text-[11px] text-ink-secondary truncate" title={status.lease.note}>
                 Trip: {status.lease.note}
               </p>
             )}
@@ -180,7 +180,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
         {isCheckinPendingPull && (
           <div className="mb-3 px-3 py-2 rounded-lg bg-brand-emerald/15 border border-brand-emerald/35 text-brand-emerald text-xs flex items-center justify-between gap-2">
             <span className="font-medium truncate">
-              New Check-In from <strong className="text-white">{status.checkin.checked_in_by_name}</strong>
+              New Check-In from{" "}
+              <strong className="text-ink-primary">{status.checkin.checked_in_by_name}</strong>
             </span>
             <button
               onClick={() => onPullCheckin(catalog)}
@@ -218,7 +219,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             </span>
             <button
               onClick={() => onViewBackups(catalog)}
-              className="underline font-medium hover:text-white"
+              className="underline font-medium hover:text-ink-primary"
             >
               Manage
             </button>
@@ -232,8 +233,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
               className="p-2.5 rounded-lg bg-surface-dark/70 border border-surface-border cursor-help"
               title="Total database core size (.lrcat SQLite database and .lrcat-data AI mask store). Backed up and verified."
             >
-              <span className="text-gray-400 block mb-0.5">Database Size</span>
-              <span className="font-mono font-semibold text-white">
+              <span className="text-ink-muted block mb-0.5">Database Size</span>
+              <span className="font-mono font-semibold text-ink-primary">
                 {formatBytes(totalDbBytes)}
               </span>
             </div>
@@ -242,10 +243,10 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
               className="p-2.5 rounded-lg bg-surface-dark/70 border border-surface-border cursor-help"
               title="Disposable .lrdata preview caches. Excluded from backups to save gigabytes of space; automatically regenerated by Lightroom on demand."
             >
-              <span className="text-gray-400 block mb-0.5 flex items-center gap-1">
+              <span className="text-ink-muted block mb-0.5 flex items-center gap-1">
                 <EyeOff className="w-3 h-3 text-brand-amber" /> Preview Caches
               </span>
-              <span className="font-mono text-gray-300 flex items-center gap-1">
+              <span className="font-mono text-ink-secondary flex items-center gap-1">
                 {formatBytes(catalog.preview_size_bytes)}
                 <span className="text-[10px] text-brand-emerald px-1 rounded bg-brand-emerald/10 border border-brand-emerald/20">
                   Excluded
@@ -254,8 +255,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             </div>
           </div>
         ) : (
-          <div className="my-3 p-2.5 rounded-lg bg-surface-dark/70 border border-surface-border text-xs text-gray-300 flex items-center justify-between">
-            <span className="text-gray-400">Available on NAS for checkout</span>
+          <div className="my-3 p-2.5 rounded-lg bg-surface-dark/70 border border-surface-border text-xs text-ink-secondary flex items-center justify-between">
+            <span className="text-ink-muted">Available on NAS for checkout</span>
             {catalog.nas_smart_previews_available && (
               <span className="text-[11px] text-brand-blue flex items-center gap-1 font-mono">
                 <Layers className="w-3 h-3" />
@@ -268,11 +269,11 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
         {/* Smart Previews Indicator for Local Catalogs */}
         {!catalog.is_nas_only &&
           (catalog.smart_previews_size_bytes > 0 || catalog.nas_smart_previews_available) && (
-            <div className="mb-2.5 flex items-center justify-between text-[11px] text-gray-400 px-1">
+            <div className="mb-2.5 flex items-center justify-between text-[11px] text-ink-muted px-1">
               <span className="flex items-center gap-1">
                 <Layers className="w-3 h-3 text-brand-blue" />
                 Smart Previews:
-                <strong className="font-mono text-gray-200 ml-0.5">
+                <strong className="font-mono text-ink-secondary ml-0.5">
                   {catalog.smart_previews_size_bytes > 0
                     ? formatBytes(catalog.smart_previews_size_bytes)
                     : "None locally"}
@@ -287,20 +288,20 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
           )}
 
         {/* Backup Status Counters */}
-        <div className="flex items-center justify-between text-xs text-gray-400 pt-2 border-t border-surface-border/60">
+        <div className="flex items-center justify-between text-xs text-ink-muted pt-2 border-t border-surface-border/60">
           <div className="flex items-center gap-3">
             {!catalog.is_nas_only && (
               <span className="flex items-center gap-1" title="Local Backups stored in <CatalogDir>/Backups/">
-                <HardDrive className="w-3.5 h-3.5 text-gray-400" />
-                <strong className="text-white font-mono">{catalog.local_backup_count}</strong> local
+                <HardDrive className="w-3.5 h-3.5 text-ink-muted" />
+                <strong className="text-ink-primary font-mono">{catalog.local_backup_count}</strong> local
               </span>
             )}
-            <span className="flex items-center gap-1" title="NAS Backups stored on SMB share">
-              <Server className="w-3.5 h-3.5 text-gray-400" />
-              <strong className="text-white font-mono">{catalog.nas_backup_count}</strong> NAS
+            <span className="flex items-center gap-1" title={nasTooltip}>
+              <Server className="w-3.5 h-3.5 text-ink-muted" />
+              <strong className="text-ink-primary font-mono">{catalog.nas_backup_count}</strong> NAS
             </span>
           </div>
-          <span className="text-[11px] text-gray-500">
+          <span className="text-[11px] text-ink-muted">
             {catalog.is_nas_only ? "NAS Backup:" : "Edited:"} {catalog.last_modified.split(" ")[0]}
           </span>
         </div>
@@ -312,9 +313,9 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
           <>
             <button
               onClick={() => onViewBackups(catalog)}
-              className="px-3 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-gray-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
+              className="px-3 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1.5 transition-colors"
             >
-              <History className="w-3.5 h-3.5 text-gray-400" />
+              <History className="w-3.5 h-3.5 text-ink-muted" />
               Backups
             </button>
 
@@ -339,15 +340,15 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             <div className="flex items-center space-x-2">
               <button
                 onClick={() => onViewBackups(catalog)}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-gray-200 text-xs font-medium flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors"
               >
-                <History className="w-3.5 h-3.5 text-gray-400" />
+                <History className="w-3.5 h-3.5 text-ink-muted" />
                 Backups
               </button>
               <button
                 onClick={() => onSnapshot(catalog)}
                 disabled={disabled || catalog.is_locked}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-gray-200 text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Create a local travel snapshot while checked out"
               >
                 <Archive className="w-3.5 h-3.5 text-brand-emerald" />
@@ -376,16 +377,16 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             <div className="flex items-center space-x-1.5">
               <button
                 onClick={() => onViewBackups(catalog)}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-gray-200 text-xs font-medium flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors"
               >
-                <History className="w-3.5 h-3.5 text-gray-400" />
+                <History className="w-3.5 h-3.5 text-ink-muted" />
                 Backups
               </button>
 
               <button
                 onClick={() => onRestore(catalog)}
                 disabled={disabled || catalog.is_locked || isCheckedOutElsewhere}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-gray-200 text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title={
                   isCheckedOutElsewhere
                     ? "Disabled while checked out on another machine"
@@ -402,7 +403,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 <button
                   onClick={() => onCheckout(catalog)}
                   disabled={!canCheckout}
-                  className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-gray-200 text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   title={
                     !nasReachable
                       ? "Connect to NAS to check out"

@@ -72,14 +72,14 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
               <Download className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-white">Pull Latest Check-In</h2>
-              <p className="text-xs text-gray-400 font-mono">{catalog.catalog_name}</p>
+              <h2 className="font-semibold text-base text-ink-primary">Pull Latest Check-In</h2>
+              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
             </div>
           </div>
           {!running && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -89,7 +89,7 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
         <div className="p-6 space-y-4 text-xs">
           {!report && !error && (
             <>
-              <p className="text-sm text-gray-300">
+              <p className="text-sm text-ink-secondary">
                 Restores the latest checked-in catalog from the NAS into your local folder while
                 quarantining your previous local files and preserving preview caches in place.
               </p>
@@ -97,17 +97,17 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
               {checkin && (
                 <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Checked In By:</span>
-                    <span className="text-white font-semibold">{checkin.checked_in_by_name}</span>
+                    <span className="text-ink-muted">Checked In By:</span>
+                    <span className="text-ink-primary font-semibold">{checkin.checked_in_by_name}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Checked In At:</span>
-                    <span className="font-mono text-gray-300">
+                    <span className="text-ink-muted">Checked In At:</span>
+                    <span className="font-mono text-ink-secondary">
                       {new Date(checkin.checked_in_at).toLocaleString()}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Archive:</span>
+                    <span className="text-ink-muted">Archive:</span>
                     <span className="font-mono text-brand-emerald">
                       {checkin.checkin_backup_filename}
                     </span>
@@ -117,7 +117,7 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
 
               {running && (
                 <div className="space-y-2 pt-2">
-                  <div className="flex justify-between text-gray-300">
+                  <div className="flex justify-between text-ink-secondary">
                     <span className="font-medium text-brand-blue flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 animate-spin" />
                       {progress?.message || "Pulling check-in from NAS..."}
@@ -135,12 +135,12 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
           )}
 
           {report && (
-            <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-white flex items-start space-x-3">
+            <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-ink-primary flex items-start space-x-3">
               <CheckCircle2 className="w-6 h-6 text-brand-emerald flex-shrink-0 mt-0.5" />
               <div>
                 <h3 className="font-semibold text-sm">Catalog Updated to Latest Check-In</h3>
-                <p className="text-xs text-gray-300 mt-0.5">
-                  BLAKE3 & SQLite integrity verified. Previous local database files were safely
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  BLAKE3 &amp; SQLite integrity verified. Previous local database files were safely
                   quarantined.
                 </p>
               </div>
@@ -148,12 +148,12 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
           )}
 
           {error && (
-            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-white space-y-2">
+            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-ink-primary space-y-2">
               <div className="flex items-center space-x-2 text-brand-alert">
                 <AlertTriangle className="w-5 h-5 flex-shrink-0" />
                 <h3 className="font-semibold text-sm">Pull Failed</h3>
               </div>
-              <p className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{error}</p>
+              <p className="text-xs text-ink-secondary font-mono whitespace-pre-wrap">{error}</p>
             </div>
           )}
         </div>
@@ -162,7 +162,7 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
           {report || error ? (
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors"
             >
               Done
             </button>
@@ -171,7 +171,7 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
               <button
                 onClick={onClose}
                 disabled={running}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors disabled:opacity-50"
+                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>

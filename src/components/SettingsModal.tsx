@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   X,
   Settings,
@@ -34,6 +35,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showLogs, setShowLogs] = useState(false);
   const [recentLogs, setRecentLogs] = useState<string[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+
+  const handleBrowseFolder = async (
+    field: "scan_root" | "nas_target_path",
+    title: string
+  ) => {
+    try {
+      const currentValue = settings[field]?.trim();
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title,
+        defaultPath: currentValue || undefined,
+      });
+      if (typeof selected === "string" && selected.trim().length > 0) {
+        setSettings((prev) => ({ ...prev, [field]: selected }));
+      }
+    } catch (err: any) {
+      setError(typeof err === "string" ? err : err?.message || "Failed to open folder picker");
+    }
+  };
 
   const handleOpenLogsFolder = async () => {
     try {
@@ -79,12 +100,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleResetDefaults = () => {
     setSettings({
-      scan_root: "C:\\Lightroom Catalogs",
-      nas_target_path: "Z:\\Photos\\_lightroom-catalog-backups",
+      scan_root: "",
+      nas_target_path: "",
       retention_count: 3,
       zstd_compression_level: 3,
       auto_prune_after_snapshot: true,
-      dark_mode: true,
+      dark_mode: initialSettings.dark_mode,
       machine_id: initialSettings.machine_id,
       machine_name: initialSettings.machine_name,
     });
@@ -96,17 +117,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Header */}
         <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-surface-dark border border-surface-border text-gray-300">
+            <div className="p-2 rounded-lg bg-surface-dark border border-surface-border text-ink-secondary">
               <Settings className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-white">Application Settings</h2>
-              <p className="text-xs text-gray-400">Configure directories, targets, and retention policies</p>
+              <h2 className="font-semibold text-base text-ink-primary">Application Settings</h2>
+              <p className="text-xs text-ink-muted">Configure directories, targets, and retention policies</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -122,7 +143,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Machine Identity */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-gray-300 flex items-center gap-1.5">
+            <label className="font-semibold text-ink-secondary flex items-center gap-1.5">
               <Monitor className="w-3.5 h-3.5 text-brand-blue" />
               Machine Name (Multi-PC Check-Out Identity)
             </label>
@@ -130,68 +151,94 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="text"
               value={settings.machine_name}
               onChange={(e) => setSettings({ ...settings, machine_name: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white focus:outline-none focus:border-brand-blue"
+              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted focus:outline-none focus:border-brand-blue"
               placeholder="e.g. Studio-Desktop or Travel-Laptop"
             />
-            <p className="text-[11px] text-gray-500 font-mono">
+            <p className="text-[11px] text-ink-muted font-mono">
               Machine ID: {settings.machine_id}
             </p>
           </div>
 
           {/* Local Scan Root */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-gray-300 flex items-center gap-1.5">
+            <label className="font-semibold text-ink-secondary flex items-center gap-1.5">
               <Folder className="w-3.5 h-3.5 text-brand-blue" />
               Default Catalog Directory (Local Scan Root)
             </label>
-            <input
-              type="text"
-              value={settings.scan_root}
-              onChange={(e) => setSettings({ ...settings, scan_root: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white font-mono focus:outline-none focus:border-brand-blue"
-              placeholder="e.g. C:\Lightroom Catalogs"
-            />
-            <p className="text-[11px] text-gray-400">
-              The root folder scanned for active catalog folders containing <code className="text-gray-300">*.lrcat</code>.
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={settings.scan_root}
+                onChange={(e) => setSettings({ ...settings, scan_root: e.target.value })}
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted font-mono focus:outline-none focus:border-brand-blue"
+                placeholder="e.g. C:\Users\You\Pictures\Lightroom"
+              />
+              <button
+                type="button"
+                onClick={() => handleBrowseFolder("scan_root", "Select Lightroom Catalog Folder")}
+                className="px-3 py-2 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary font-medium flex items-center gap-1.5 flex-shrink-0 transition-colors"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                Browse...
+              </button>
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              The root folder scanned for active catalog folders containing{" "}
+              <code className="text-ink-secondary font-mono">*.lrcat</code>.
             </p>
           </div>
 
           {/* NAS Target Path */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-gray-300 flex items-center gap-1.5">
+            <label className="font-semibold text-ink-secondary flex items-center gap-1.5">
               <Server className="w-3.5 h-3.5 text-brand-emerald" />
               NAS Backup Target Path (SMB Mapped Drive or UNC Share)
             </label>
-            <input
-              type="text"
-              value={settings.nas_target_path}
-              onChange={(e) => setSettings({ ...settings, nas_target_path: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white font-mono focus:outline-none focus:border-brand-blue"
-              placeholder="e.g. Z:\Photos\_lightroom-catalog-backups or \\truenas\Photos\..."
-            />
-            <p className="text-[11px] text-gray-400">
-              Supports Windows drive letters (<code className="text-gray-300">Z:\...</code>) or direct UNC paths (<code className="text-gray-300">\\server\share\...</code>).
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={settings.nas_target_path}
+                onChange={(e) => setSettings({ ...settings, nas_target_path: e.target.value })}
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted font-mono focus:outline-none focus:border-brand-blue"
+                placeholder="e.g. \\server\share\lightroom-backups"
+              />
+              <button
+                type="button"
+                onClick={() => handleBrowseFolder("nas_target_path", "Select NAS Backup Target Folder")}
+                className="px-3 py-2 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary font-medium flex items-center gap-1.5 flex-shrink-0 transition-colors"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                Browse...
+              </button>
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              Supports mapped drive letters or direct UNC paths (
+              <code className="text-ink-secondary font-mono">\\server\share\...</code>).
             </p>
           </div>
 
           {/* Retention Count Limit */}
           <div className="space-y-1.5">
-            <label className="font-semibold text-gray-300 flex items-center justify-between">
+            <label className="font-semibold text-ink-secondary flex items-center justify-between">
               <span className="flex items-center gap-1.5">
                 <Sliders className="w-3.5 h-3.5 text-brand-amber" />
                 Retention Policy: Keep Latest Copies per Catalog
               </span>
-              <span className="font-mono text-white font-bold">{settings.retention_count} backups</span>
+              <span className="font-mono text-ink-primary font-bold">
+                {settings.retention_count} backups
+              </span>
             </label>
             <input
               type="range"
               min="1"
               max="10"
               value={settings.retention_count}
-              onChange={(e) => setSettings({ ...settings, retention_count: parseInt(e.target.value) || 3 })}
+              onChange={(e) =>
+                setSettings({ ...settings, retention_count: parseInt(e.target.value) || 3 })
+              }
               className="w-full accent-brand-emerald cursor-pointer"
             />
-            <div className="flex justify-between text-[11px] text-gray-500">
+            <div className="flex justify-between text-[11px] text-ink-muted">
               <span>1 backup</span>
               <span>3 (Default)</span>
               <span>10 backups</span>
@@ -201,7 +248,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Zstandard Compression Level */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="font-semibold text-gray-300">
+              <label className="font-semibold text-ink-secondary">
                 Zstandard Multi-threaded Compression
               </label>
               <span className="font-mono text-brand-blue font-bold px-2 py-0.5 rounded bg-brand-blue/10 border border-brand-blue/30 text-[11px]">
@@ -215,36 +262,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClick={() => setSettings({ ...settings, zstd_compression_level: 1 })}
                 className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
                   settings.zstd_compression_level === 1
-                    ? "bg-brand-blue/20 border-brand-blue text-white shadow-sm"
-                    : "bg-surface-dark border-surface-border text-gray-400 hover:text-gray-200"
+                    ? "bg-brand-blue/15 border-brand-blue text-ink-primary shadow-sm"
+                    : "bg-surface-dark border-surface-border text-ink-muted hover:text-ink-primary"
                 }`}
               >
                 <div className="font-semibold text-[11px]">Fastest</div>
-                <div className="text-[10px] text-gray-500 font-mono">Level 1</div>
+                <div className="text-[10px] text-ink-muted font-mono">Level 1</div>
               </button>
               <button
                 type="button"
                 onClick={() => setSettings({ ...settings, zstd_compression_level: 3 })}
                 className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
                   settings.zstd_compression_level === 3
-                    ? "bg-brand-blue/20 border-brand-blue text-white shadow-sm"
-                    : "bg-surface-dark border-surface-border text-gray-400 hover:text-gray-200"
+                    ? "bg-brand-blue/15 border-brand-blue text-ink-primary shadow-sm"
+                    : "bg-surface-dark border-surface-border text-ink-muted hover:text-ink-primary"
                 }`}
               >
                 <div className="font-semibold text-[11px]">Balanced</div>
-                <div className="text-[10px] text-gray-500 font-mono">Level 3 (Default)</div>
+                <div className="text-[10px] text-ink-muted font-mono">Level 3 (Default)</div>
               </button>
               <button
                 type="button"
                 onClick={() => setSettings({ ...settings, zstd_compression_level: 9 })}
                 className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
                   settings.zstd_compression_level === 9
-                    ? "bg-brand-blue/20 border-brand-blue text-white shadow-sm"
-                    : "bg-surface-dark border-surface-border text-gray-400 hover:text-gray-200"
+                    ? "bg-brand-blue/15 border-brand-blue text-ink-primary shadow-sm"
+                    : "bg-surface-dark border-surface-border text-ink-muted hover:text-ink-primary"
                 }`}
               >
                 <div className="font-semibold text-[11px]">Maximum</div>
-                <div className="text-[10px] text-gray-500 font-mono">Level 9</div>
+                <div className="text-[10px] text-ink-muted font-mono">Level 9</div>
               </button>
             </div>
 
@@ -253,11 +300,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               min="1"
               max="9"
               value={settings.zstd_compression_level}
-              onChange={(e) => setSettings({ ...settings, zstd_compression_level: parseInt(e.target.value) || 3 })}
+              onChange={(e) =>
+                setSettings({ ...settings, zstd_compression_level: parseInt(e.target.value) || 3 })
+              }
               className="w-full accent-brand-blue cursor-pointer mt-1"
             />
-            <p className="text-[11px] text-gray-400">
-              Compression runs across all available CPU cores using native Zstandard multithreading (<code className="text-gray-300 font-mono">zstdmt</code>).
+            <p className="text-[11px] text-ink-muted">
+              Compression runs across all available CPU cores using native Zstandard multithreading (
+              <code className="text-ink-secondary font-mono">zstdmt</code>).
             </p>
           </div>
 
@@ -267,15 +317,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="checkbox"
               id="autoPrune"
               checked={settings.auto_prune_after_snapshot}
-              onChange={(e) => setSettings({ ...settings, auto_prune_after_snapshot: e.target.checked })}
+              onChange={(e) =>
+                setSettings({ ...settings, auto_prune_after_snapshot: e.target.checked })
+              }
               className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
             />
             <div>
-              <label htmlFor="autoPrune" className="font-semibold text-white block cursor-pointer">
+              <label htmlFor="autoPrune" className="font-semibold text-ink-primary block cursor-pointer">
                 Automatically prune expired backups after each snapshot
               </label>
-              <p className="text-[11px] text-gray-400">
-                When enabled, local and NAS backups exceeding your retention limit ({settings.retention_count}) will be automatically cleaned up.
+              <p className="text-[11px] text-ink-muted">
+                When enabled, local and NAS backups exceeding your retention limit (
+                {settings.retention_count}) will be automatically cleaned up.
               </p>
             </div>
           </div>
@@ -283,7 +336,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Diagnostics & Rotating Logs */}
           <div className="p-3 rounded-lg bg-surface-dark border border-surface-border space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-gray-200 font-semibold">
+              <div className="flex items-center gap-1.5 text-ink-primary font-semibold">
                 <FileText className="w-3.5 h-3.5 text-brand-blue" />
                 <span>Diagnostics &amp; Rotating Logs</span>
               </div>
@@ -291,7 +344,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={handleToggleLogs}
-                  className="px-2.5 py-1 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 hover:text-white text-[11px] font-medium flex items-center gap-1 transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-[11px] font-medium flex items-center gap-1 transition-colors"
                 >
                   {showLogs ? (
                     <ChevronDown className="w-3.5 h-3.5" />
@@ -310,29 +363,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-gray-400">
+            <p className="text-[11px] text-ink-muted">
               Daily rotating logs are stored in{" "}
-              <code className="font-mono text-gray-300">%APPDATA%\LightroomCatalogManager\logs</code>{" "}
+              <code className="font-mono text-ink-secondary">%APPDATA%\LightroomCatalogManager\logs</code>{" "}
               (last 14 days retained).
             </p>
 
             {showLogs && (
               <div className="space-y-1.5 pt-1 border-t border-surface-border/60">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase tracking-wider text-gray-400">
+                  <span className="text-[10px] uppercase tracking-wider text-ink-muted">
                     Latest Entries ({recentLogs.length})
                   </span>
                   <button
                     type="button"
                     onClick={loadRecentLogs}
                     disabled={loadingLogs}
-                    className="text-[11px] text-gray-400 hover:text-white flex items-center gap-1"
+                    className="text-[11px] text-ink-muted hover:text-ink-primary flex items-center gap-1"
                   >
                     <RefreshCw className={`w-3 h-3 ${loadingLogs ? "animate-spin" : ""}`} />
                     Refresh
                   </button>
                 </div>
-                <pre className="p-2.5 rounded-lg bg-black/50 border border-surface-border text-[10px] font-mono text-gray-300 max-h-40 overflow-y-auto whitespace-pre-wrap break-all">
+                <pre className="p-2.5 rounded-lg bg-surface-card border border-surface-border text-[10px] font-mono text-ink-secondary max-h-40 overflow-y-auto whitespace-pre-wrap break-all">
                   {loadingLogs
                     ? "Loading logs..."
                     : recentLogs.length > 0
@@ -348,7 +401,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-between">
           <button
             onClick={handleResetDefaults}
-            className="text-gray-400 hover:text-white text-xs flex items-center gap-1 transition-colors"
+            className="text-ink-muted hover:text-ink-primary text-xs flex items-center gap-1 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset to Defaults
@@ -357,7 +410,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center space-x-3">
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
             >
               Cancel
             </button>

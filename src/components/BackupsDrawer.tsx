@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { BackupFileMeta, CatalogInfo, ProgressEvent, RetentionReport } from "../types";
 import { api } from "../services/ipc";
+import { formatBytes } from "../utils/format";
 
 interface BackupsDrawerProps {
   catalog: CatalogInfo | null;
@@ -246,14 +247,6 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
   if (!catalog) return null;
 
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return "0 B";
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB", "TB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-  };
-
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end">
       <div className="bg-surface-card border-l border-surface-border w-full max-w-xl h-full shadow-2xl flex flex-col">
@@ -264,14 +257,14 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
               <History className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-white">Catalog Backup Manager</h2>
-              <p className="text-xs text-gray-400 font-mono">{catalog.catalog_name}</p>
+              <h2 className="font-semibold text-base text-ink-primary">Catalog Backup Manager</h2>
+              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
             </div>
           </div>
           <button
             onClick={onClose}
             disabled={Boolean(pushingPath)}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors disabled:opacity-40"
+            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors disabled:opacity-40"
           >
             <X className="w-5 h-5" />
           </button>
@@ -284,9 +277,10 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
             <div className="p-4 rounded-xl bg-surface-dark border border-surface-border space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-xs font-semibold text-white">Retention Policy Status</h3>
-                  <p className="text-xs text-gray-400">
-                    Configured limit: Keep latest <strong className="text-white">{retentionLimit}</strong> local backups
+                  <h3 className="text-xs font-semibold text-ink-primary">Retention Policy Status</h3>
+                  <p className="text-xs text-ink-muted">
+                    Configured limit: Keep latest{" "}
+                    <strong className="text-ink-primary">{retentionLimit}</strong> local backups
                   </p>
                 </div>
                 {retentionReport.expired_candidates.length > 0 && (
@@ -296,7 +290,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                     className="px-3 py-1.5 rounded-lg bg-brand-alert/15 hover:bg-brand-alert/25 text-brand-alert text-xs font-semibold border border-brand-alert/30 transition-colors flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    Prune {retentionReport.expired_candidates.length} Expired ({formatBytes(retentionReport.bytes_reclaimable)})
+                    Prune {retentionReport.expired_candidates.length} Expired (
+                    {formatBytes(retentionReport.bytes_reclaimable)})
                   </button>
                 )}
               </div>
@@ -319,7 +314,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                   Delete Quarantined Files
                 </button>
               </div>
-              <ul className="text-xs font-mono text-gray-300 space-y-1 max-h-24 overflow-y-auto pr-1">
+              <ul className="text-xs font-mono text-ink-secondary space-y-1 max-h-24 overflow-y-auto pr-1">
                 {quarantinedFiles.map((q) => (
                   <li key={q} className="truncate">
                     {q}
@@ -329,38 +324,38 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
             </div>
           )}
 
-        {/* Archives Table */}
-        <div className="space-y-3">
-          {actionError && (
-            <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-white flex items-center space-x-2 text-xs">
-              <AlertCircle className="w-4 h-4 text-brand-alert flex-shrink-0" />
-              <span>{actionError}</span>
-            </div>
-          )}
+          {/* Archives Table */}
+          <div className="space-y-3">
+            {actionError && (
+              <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-ink-primary flex items-center space-x-2 text-xs">
+                <AlertCircle className="w-4 h-4 text-brand-alert flex-shrink-0" />
+                <span>{actionError}</span>
+              </div>
+            )}
 
-          {pushNotice && (
-            <div
-              className={`p-3 rounded-lg border flex items-center space-x-2 text-xs ${
-                pushNotice.kind === "success"
-                  ? "bg-brand-emerald/10 border-brand-emerald/30 text-brand-emerald"
-                  : "bg-surface-dark border-surface-border text-gray-300"
-              }`}
-            >
-              {pushNotice.kind === "success" ? (
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-              ) : (
-                <Ban className="w-4 h-4 text-gray-400 flex-shrink-0" />
-              )}
-              <span>{pushNotice.text}</span>
-            </div>
-          )}
+            {pushNotice && (
+              <div
+                className={`p-3 rounded-lg border flex items-center space-x-2 text-xs ${
+                  pushNotice.kind === "success"
+                    ? "bg-brand-emerald/10 border-brand-emerald/30 text-brand-emerald"
+                    : "bg-surface-dark border-surface-border text-ink-secondary"
+                }`}
+              >
+                {pushNotice.kind === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                ) : (
+                  <Ban className="w-4 h-4 text-ink-muted flex-shrink-0" />
+                )}
+                <span>{pushNotice.text}</span>
+              </div>
+            )}
 
-          <h3 className="text-xs font-semibold text-gray-300 uppercase tracking-wider">
-            Discovered Archives ({backups.length})
-          </h3>
+            <h3 className="text-xs font-semibold text-ink-secondary uppercase tracking-wider">
+              Discovered Archives ({backups.length})
+            </h3>
 
             {loading ? (
-              <div className="p-8 text-center text-xs text-gray-400">Scanning backups...</div>
+              <div className="p-8 text-center text-xs text-ink-muted">Scanning backups...</div>
             ) : backups.length > 0 ? (
               <div className="space-y-2">
                 {backups.map((b) => {
@@ -369,7 +364,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                   return (
                     <div
                       key={b.path}
-                      className="p-3.5 rounded-xl bg-surface-dark border border-surface-border text-xs hover:border-gray-500 transition-colors space-y-2.5"
+                      className="p-3.5 rounded-xl bg-surface-dark border border-surface-border text-xs hover:border-ink-muted/60 transition-colors space-y-2.5"
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-3 truncate">
@@ -383,7 +378,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                           <div className="truncate">
                             <div className="flex items-center gap-1.5">
                               <span
-                                className="font-mono font-medium text-white block truncate"
+                                className="font-mono font-medium text-ink-primary block truncate"
                                 title={b.filename}
                               >
                                 {b.filename}
@@ -394,12 +389,12 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-0.5">
-                              <span title={b.created_at} className="text-gray-300 font-medium">
+                            <div className="flex items-center gap-2 text-[11px] text-ink-muted mt-0.5">
+                              <span title={b.created_at} className="text-ink-secondary font-medium">
                                 {formatRelativeTime(b.created_at)}
                               </span>
                               <span>•</span>
-                              <span className="font-mono text-gray-300">
+                              <span className="font-mono text-ink-secondary">
                                 {formatBytes(b.size_bytes)}
                               </span>
                               <span>•</span>
@@ -409,7 +404,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                                 </span>
                               ) : (
                                 <span
-                                  className="text-gray-500 flex items-center gap-0.5"
+                                  className="text-ink-muted flex items-center gap-0.5"
                                   title="No .blake3 sidecar file found for this archive"
                                 >
                                   No checksum
@@ -438,7 +433,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
                           <button
                             onClick={() => handleCopyPath(b.path)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-card transition-colors"
+                            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-card transition-colors"
                             title="Copy full archive path"
                           >
                             {copiedPath === b.path ? (
@@ -463,7 +458,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                           <button
                             onClick={() => handleDeleteSingle(b)}
                             disabled={deleting || Boolean(pushingPath)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-brand-alert hover:bg-brand-alert/10 transition-colors disabled:opacity-40"
+                            className="p-1.5 rounded-lg text-ink-muted hover:text-brand-alert hover:bg-brand-alert/10 transition-colors disabled:opacity-40"
                             title="Delete this archive"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -485,7 +480,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                             </span>
                             <div className="flex items-center gap-2 flex-shrink-0">
                               {pushProgress && pushProgress.total_bytes > 0 && (
-                                <span className="font-mono text-gray-400">
+                                <span className="font-mono text-ink-muted">
                                   {Math.min(
                                     100,
                                     Math.round(
@@ -501,7 +496,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                               <button
                                 onClick={handleCancelPush}
                                 disabled={pushCancelling}
-                                className="px-2 py-0.5 rounded bg-surface-card hover:bg-brand-alert/20 border border-surface-border text-gray-300 hover:text-white text-[10px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                                className="px-2 py-0.5 rounded bg-surface-card hover:bg-brand-alert/20 border border-surface-border text-ink-secondary hover:text-ink-primary text-[10px] font-semibold flex items-center gap-1 disabled:opacity-50"
                               >
                                 <Ban className="w-3 h-3 text-brand-alert" />
                                 Cancel
@@ -536,7 +531,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                 })}
               </div>
             ) : (
-              <div className="p-8 text-center rounded-xl bg-surface-dark border border-surface-border text-xs text-gray-400">
+              <div className="p-8 text-center rounded-xl bg-surface-dark border border-surface-border text-xs text-ink-muted">
                 No backup archives found locally or on NAS.
               </div>
             )}
@@ -550,15 +545,17 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
               <div className="flex items-start space-x-3 text-brand-alert">
                 <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="font-semibold text-sm text-white">{confirmAction.title}</h4>
-                  <p className="text-xs text-gray-300 mt-1 leading-relaxed">{confirmAction.description}</p>
+                  <h4 className="font-semibold text-sm text-ink-primary">{confirmAction.title}</h4>
+                  <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
+                    {confirmAction.description}
+                  </p>
                 </div>
               </div>
               <div className="flex justify-end space-x-2 pt-2 border-t border-surface-border">
                 <button
                   onClick={() => setConfirmAction(null)}
                   disabled={deleting}
-                  className="px-3 py-1.5 rounded-lg bg-surface-dark border border-surface-border text-xs text-gray-300 hover:text-white transition-colors"
+                  className="px-3 py-1.5 rounded-lg bg-surface-dark border border-surface-border text-xs text-ink-secondary hover:text-ink-primary transition-colors"
                 >
                   Cancel
                 </button>
@@ -579,7 +576,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
           <button
             onClick={onClose}
             disabled={Boolean(pushingPath)}
-            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors disabled:opacity-40"
+            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors disabled:opacity-40"
           >
             Close
           </button>

@@ -17,7 +17,10 @@ export function App() {
   const [env, setEnv] = useState<EnvironmentStatus | null>(null);
   const [catalogs, setCatalogs] = useState<CatalogInfo[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(() => {
+    const saved = localStorage.getItem("lcm_theme");
+    return saved ? saved !== "light" : true;
+  });
 
   // Active Modals & Drawers
   const [snapshotCatalog, setSnapshotCatalog] = useState<CatalogInfo | null>(null);
@@ -41,8 +44,13 @@ export function App() {
     try {
       const appSettings = await api.getSettings();
       setSettings(appSettings);
-      setDarkMode(appSettings.dark_mode);
-      if (appSettings.dark_mode) {
+      const savedTheme = localStorage.getItem("lcm_theme");
+      const effectiveDark = savedTheme ? savedTheme !== "light" : appSettings.dark_mode;
+      setDarkMode(effectiveDark);
+      if (!savedTheme) {
+        localStorage.setItem("lcm_theme", effectiveDark ? "dark" : "light");
+      }
+      if (effectiveDark) {
         document.documentElement.classList.add("dark");
       } else {
         document.documentElement.classList.remove("dark");
@@ -192,6 +200,7 @@ export function App() {
   const handleToggleTheme = () => {
     const newMode = !darkMode;
     setDarkMode(newMode);
+    localStorage.setItem("lcm_theme", newMode ? "dark" : "light");
     if (newMode) {
       document.documentElement.classList.add("dark");
     } else {
@@ -210,9 +219,10 @@ export function App() {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col ${darkMode ? "dark bg-surface-dark" : "bg-surface-light"}`}>
+    <div className="min-h-screen flex flex-col bg-surface-canvas text-ink-primary transition-colors">
       <TopBar
         env={env}
+        scanRoot={settings?.scan_root ?? ""}
         scanning={scanning}
         onRefresh={handleRefresh}
         onOpenSettings={() => setIsSettingsOpen(true)}
@@ -226,7 +236,8 @@ export function App() {
           scanning={scanning}
           lightroomRunning={env?.lightroom_running || false}
           nasReachable={env?.nas_reachable || false}
-          scanRoot={settings?.scan_root || "C:\\Lightroom Catalogs"}
+          scanRoot={settings?.scan_root ?? ""}
+          nasTargetPath={settings?.nas_target_path ?? ""}
           onSnapshot={(cat) => setSnapshotCatalog(cat)}
           onRestore={(cat) => {
             setRestoreInitialBackupPath(null);
@@ -246,7 +257,7 @@ export function App() {
         <SnapshotModal
           catalog={snapshotCatalog}
           nasReachable={env?.nas_reachable || false}
-          nasPath={settings?.nas_target_path || "Z:\\Photos\\_lightroom-catalog-backups"}
+          nasPath={settings?.nas_target_path ?? ""}
           localFreeSpaceBytes={env?.local_free_space_bytes}
           onRunningChange={setOperationRunning}
           onClose={() => {

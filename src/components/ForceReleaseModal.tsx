@@ -52,21 +52,21 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-white">Force Release Checkout Lease</h2>
-              <p className="text-xs text-gray-400 font-mono">{catalog.catalog_name}</p>
+              <h2 className="font-semibold text-base text-ink-primary">Force Release Checkout Lease</h2>
+              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
             </div>
           </div>
           <button
             onClick={onClose}
             disabled={releasing}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="p-6 space-y-4 text-xs">
-          <div className="p-3.5 rounded-lg bg-brand-alert/10 border border-brand-alert/30 text-gray-200 space-y-1.5">
+          <div className="p-3.5 rounded-lg bg-brand-alert/10 border border-brand-alert/30 text-ink-secondary space-y-1.5">
             <div className="flex items-center gap-1.5 text-brand-alert font-semibold">
               <AlertTriangle className="w-4 h-4" />
               Emergency Recovery Only
@@ -75,7 +75,7 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
               Only force-release a lease if the checked-out machine{" "}
               {lease ? (
                 <>
-                  (<strong className="text-white">{lease.checked_out_by_name}</strong>, since{" "}
+                  (<strong className="text-ink-primary">{lease.checked_out_by_name}</strong>, since{" "}
                   {new Date(lease.checked_out_at).toLocaleDateString()})
                 </>
               ) : null}{" "}
@@ -91,8 +91,8 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
           )}
 
           <div className="space-y-1.5">
-            <label className="text-gray-300 block">
-              Type <code className="font-mono text-white font-semibold">{catalog.catalog_name}</code>{" "}
+            <label className="text-ink-secondary block">
+              Type <code className="font-mono text-ink-primary font-semibold">{catalog.catalog_name}</code>{" "}
               to confirm:
             </label>
             <input
@@ -101,7 +101,7 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
               disabled={releasing}
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder={catalog.catalog_name}
-              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white font-mono focus:outline-none focus:border-brand-alert"
+              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted font-mono focus:outline-none focus:border-brand-alert"
             />
           </div>
         </div>
@@ -110,7 +110,7 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
           <button
             onClick={onClose}
             disabled={releasing}
-            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
+            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
           >
             Cancel
           </button>

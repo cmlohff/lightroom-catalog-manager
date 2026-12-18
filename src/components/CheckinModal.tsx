@@ -16,6 +16,7 @@ import {
   ProgressEvent,
 } from "../types";
 import { api } from "../services/ipc";
+import { formatBytes } from "../utils/format";
 
 interface CheckinModalProps {
   catalog: CatalogInfo | null;
@@ -65,14 +66,6 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   }, [catalog]);
 
   if (!catalog) return null;
-
-  const formatBytes = (bytes: number) => {
-    if (bytes === 0) return "0 B";
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB", "TB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-  };
 
   const handleCheckin = async () => {
     const opId = crypto.randomUUID();
@@ -138,14 +131,14 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
               <CloudUpload className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-white">Check In Catalog to NAS</h2>
-              <p className="text-xs text-gray-400 font-mono">{catalog.catalog_name}</p>
+              <h2 className="font-semibold text-base text-ink-primary">Check In Catalog to NAS</h2>
+              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
             </div>
           </div>
           {!running && (
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -156,7 +149,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
         <div className="p-6 space-y-4 text-xs">
           {!report && !error && !cancelled && (
             <>
-              <p className="text-sm text-gray-300">
+              <p className="text-sm text-ink-secondary">
                 Creates a verified snapshot, replicates it to the NAS with BLAKE3 verification, records
                 your check-in manifest for your Desktop, and releases the checkout lease.
               </p>
@@ -165,22 +158,22 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
               {lease && (
                 <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Checked Out By:</span>
-                    <span className="text-white font-semibold">{lease.checked_out_by_name}</span>
+                    <span className="text-ink-muted">Checked Out By:</span>
+                    <span className="text-ink-primary font-semibold">{lease.checked_out_by_name}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Checked Out At:</span>
-                    <span className="font-mono text-gray-300">
+                    <span className="text-ink-muted">Checked Out At:</span>
+                    <span className="font-mono text-ink-secondary">
                       {new Date(lease.checked_out_at).toLocaleString()}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-400">Base Backup:</span>
-                    <span className="font-mono text-gray-300">{lease.base_backup_filename}</span>
+                    <span className="text-ink-muted">Base Backup:</span>
+                    <span className="font-mono text-ink-secondary">{lease.base_backup_filename}</span>
                   </div>
                   {lease.note && (
                     <div className="flex justify-between">
-                      <span className="text-gray-400">Trip Note:</span>
+                      <span className="text-ink-muted">Trip Note:</span>
                       <span className="text-brand-blue font-medium">{lease.note}</span>
                     </div>
                   )}
@@ -189,7 +182,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
 
               {/* Pre-flight Divergence Check */}
               {checkingConflicts ? (
-                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-center gap-2 text-gray-300">
+                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-center gap-2 text-ink-secondary">
                   <Clock className="w-4 h-4 animate-spin text-brand-blue" />
                   <span>Running pre-flight NAS divergence check...</span>
                 </div>
@@ -203,10 +196,10 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                   <div className="flex items-start gap-2.5 text-brand-alert">
                     <ShieldAlert className="w-5 h-5 flex-shrink-0 mt-0.5" />
                     <div>
-                      <h3 className="font-semibold text-sm text-white">
+                      <h3 className="font-semibold text-sm text-ink-primary">
                         Conflict Detected: Newer NAS Backup(s) Found
                       </h3>
-                      <p className="text-xs text-gray-200 mt-1">
+                      <p className="text-xs text-ink-secondary mt-1">
                         One or more backups appeared on the NAS after your checkout base (
                         <code className="font-mono">{conflict.base_backup_filename}</code>):
                       </p>
@@ -218,7 +211,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                     </div>
                   </div>
 
-                  <label className="flex items-start gap-2 pt-2 border-t border-brand-alert/30 cursor-pointer text-white">
+                  <label className="flex items-start gap-2 pt-2 border-t border-brand-alert/30 cursor-pointer text-ink-primary">
                     <input
                       type="checkbox"
                       checked={confirmOverwrite}
@@ -242,7 +235,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
               {/* Progress */}
               {running && (
                 <div className="space-y-2 pt-2">
-                  <div className="flex justify-between items-center text-gray-300 gap-2">
+                  <div className="flex justify-between items-center text-ink-secondary gap-2">
                     <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
                       <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
                       <span className="truncate">
@@ -251,7 +244,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                           : progress?.message || "Checking in catalog..."}
                       </span>
                     </span>
-                    <div className="flex items-center gap-2 font-mono text-[11px] text-gray-400 flex-shrink-0">
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted flex-shrink-0">
                       {progress && progress.total_bytes > 0 && (
                         <span>
                           {Math.min(
@@ -295,11 +288,11 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
           {/* Success */}
           {report && (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-white flex items-start space-x-3">
+              <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-ink-primary flex items-start space-x-3">
                 <CheckCircle2 className="w-6 h-6 text-brand-emerald flex-shrink-0 mt-0.5" />
                 <div>
                   <h3 className="font-semibold text-sm">Check-In Complete</h3>
-                  <p className="text-xs text-gray-300 mt-0.5">
+                  <p className="text-xs text-ink-secondary mt-0.5">
                     Catalog uploaded to NAS, BLAKE3 verified, and lease released. Your Desktop will now
                     prompt to Pull Latest.
                   </p>
@@ -308,13 +301,13 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
 
               <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Check-In Archive:</span>
-                  <span className="font-mono text-white">
+                  <span className="text-ink-muted">Check-In Archive:</span>
+                  <span className="font-mono text-ink-primary">
                     {report.last_checkin.checkin_backup_filename}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">BLAKE3 Checksum:</span>
+                  <span className="text-ink-muted">BLAKE3 Checksum:</span>
                   <span className="font-mono text-brand-emerald">
                     {report.last_checkin.checkin_backup_blake3.slice(0, 20)}...
                   </span>
@@ -325,13 +318,13 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
 
           {/* Cancelled */}
           {cancelled && (
-            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-gray-200 flex items-start space-x-3">
-              <Ban className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-ink-secondary flex items-start space-x-3">
+              <Ban className="w-5 h-5 text-ink-muted flex-shrink-0 mt-0.5" />
               <div>
-                <h3 className="font-semibold text-sm text-white">
+                <h3 className="font-semibold text-sm text-ink-primary">
                   Cancelled — temporary files cleaned up
                 </h3>
-                <p className="text-xs text-gray-400 mt-0.5">
+                <p className="text-xs text-ink-muted mt-0.5">
                   Check-in was cancelled cleanly. Your checkout lease remains active on the NAS.
                 </p>
               </div>
@@ -340,12 +333,12 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
 
           {/* Error */}
           {error && (
-            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-white space-y-2">
+            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-ink-primary space-y-2">
               <div className="flex items-center space-x-2 text-brand-alert">
                 <AlertTriangle className="w-5 h-5 flex-shrink-0" />
                 <h3 className="font-semibold text-sm">Check-In Aborted</h3>
               </div>
-              <p className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{error}</p>
+              <p className="text-xs text-ink-secondary font-mono whitespace-pre-wrap">{error}</p>
             </div>
           )}
         </div>
@@ -355,7 +348,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
           {report || error || cancelled ? (
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors"
             >
               Done
             </button>
@@ -363,7 +356,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
             <button
               onClick={handleCancelOperation}
               disabled={cancelling || progress?.phase === "ReleasingLease"}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-gray-200 hover:text-white text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-ink-secondary hover:text-ink-primary text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
             >
               <Ban className="w-3.5 h-3.5 text-brand-alert" />
               {progress?.phase === "ReleasingLease"
@@ -376,7 +369,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
             <>
               <button
                 onClick={onClose}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
+                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
               >
                 Cancel
               </button>

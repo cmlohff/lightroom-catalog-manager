@@ -9,12 +9,19 @@ export default {
     extend: {
       colors: {
         surface: {
-          dark: "#1E2227",
-          card: "#262B33",
-          border: "#323842",
-          light: "#F4F5F7",
-          "card-light": "#FFFFFF",
-          "border-light": "#E1E4E8",
+          dark: "rgb(var(--bg-canvas) / <alpha-value>)",
+          canvas: "rgb(var(--bg-canvas) / <alpha-value>)",
+          card: "rgb(var(--bg-surface) / <alpha-value>)",
+          elevated: "rgb(var(--bg-elevated) / <alpha-value>)",
+          border: "rgb(var(--border-subtle) / <alpha-value>)",
+          light: "rgb(var(--bg-canvas) / <alpha-value>)",
+          "card-light": "rgb(var(--bg-surface) / <alpha-value>)",
+          "border-light": "rgb(var(--border-subtle) / <alpha-value>)",
+        },
+        ink: {
+          primary: "rgb(var(--text-primary) / <alpha-value>)",
+          secondary: "rgb(var(--text-secondary) / <alpha-value>)",
+          muted: "rgb(var(--text-muted) / <alpha-value>)",
         },
         brand: {
           emerald: "#2ECC71",
