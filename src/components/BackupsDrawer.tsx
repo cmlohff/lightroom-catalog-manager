@@ -298,9 +298,15 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                           <span>•</span>
                           <span className="font-mono text-gray-300">{formatBytes(b.size_bytes)}</span>
                           <span>•</span>
-                          <span className="text-brand-emerald flex items-center gap-0.5">
-                            <ShieldCheck className="w-3 h-3" /> BLAKE3 verified
-                          </span>
+                          {b.blake3_available ? (
+                            <span className="text-brand-emerald flex items-center gap-0.5">
+                              <ShieldCheck className="w-3 h-3" /> BLAKE3 verified
+                            </span>
+                          ) : (
+                            <span className="text-gray-500 flex items-center gap-0.5" title="No .blake3 sidecar file found for this archive">
+                              No checksum
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>

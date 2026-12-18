@@ -53,6 +53,7 @@ impl<R: Read, F: FnMut(u64, f32)> Read for ProgressReader<R, F> {
 pub fn execute_restore<F>(
     backup_file_path_str: &str,
     catalog_dir_str: &str,
+    catalog_name: Option<&str>,
     enforce_process_check: bool,
     progress_callback: F,
 ) -> Result<RestoreReport, String>
@@ -74,23 +75,35 @@ where
         return Err("Adobe Lightroom is currently running. Please close Lightroom before restoring a catalog.".to_string());
     }
 
-    // Identify primary .lrcat file in target catalog directory to accurately check locks and validate names
-    let mut existing_lrcat_stem: Option<String> = None;
-    if let Ok(entries) = fs::read_dir(catalog_dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_file() {
-                if let Some(ext) = p.extension() {
-                    if ext.eq_ignore_ascii_case("lrcat") {
-                        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
-                            existing_lrcat_stem = Some(stem.to_string());
-                            break;
+    // Identify target .lrcat stem (explicitly specified, or unambiguous single .lrcat in folder)
+    let existing_lrcat_stem: Option<String> =
+        if let Some(raw_name) = catalog_name.map(str::trim).filter(|s| !s.is_empty()) {
+            let stem = raw_name.strip_suffix(".lrcat").unwrap_or(raw_name);
+            Some(stem.to_string())
+        } else {
+            let mut found_stems: Vec<String> = Vec::new();
+            if let Ok(entries) = fs::read_dir(catalog_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        if let Some(ext) = p.extension() {
+                            if ext.eq_ignore_ascii_case("lrcat") {
+                                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                                    found_stems.push(stem.to_string());
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
-    }
+            if found_stems.len() > 1 {
+                return Err(format!(
+                    "Multiple .lrcat files found in {:?}. Specify an explicit catalog_name to avoid restoring over the wrong catalog.",
+                    catalog_dir
+                ));
+            }
+            found_stems.into_iter().next()
+        };
 
     let catalog_dir_name = catalog_dir
         .file_name()
@@ -106,8 +119,11 @@ where
         ));
     }
 
-    // 2. Archive BLAKE3 Verification (if sidecar present)
+    // 2. Archive BLAKE3 Verification (transparently record whether sidecar verification ran)
     let sidecar_path = PathBuf::from(format!("{}.blake3", backup_file_path_str));
+    let mut blake3_verified = false;
+    let mut restore_warning: Option<String> = None;
+
     if sidecar_path.exists() {
         progress_callback(ProgressEvent {
             phase: "VerifyingArchive".to_string(),
@@ -117,33 +133,48 @@ where
             message: "Verifying backup archive checksum against BLAKE3 sidecar...".to_string(),
         });
 
-        if let Ok(expected_raw) = fs::read_to_string(&sidecar_path) {
-            let expected_hash = expected_raw
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .trim();
-            if !expected_hash.is_empty() {
-                let mut hasher = blake3::Hasher::new();
-                let f = File::open(backup_path).map_err(|e| e.to_string())?;
-                let mut reader = std::io::BufReader::with_capacity(256 * 1024, f);
-                let mut buf = vec![0u8; 256 * 1024];
-                loop {
-                    let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-                    if n == 0 {
-                        break;
-                    }
-                    hasher.update(&buf[..n]);
-                }
-                let actual_hash = hasher.finalize().to_hex().to_string();
-                if actual_hash != expected_hash {
-                    return Err(format!(
-                        "Backup archive BLAKE3 checksum mismatch! File may be damaged or truncated.\nExpected: {}\nActual:   {}",
-                        expected_hash, actual_hash
-                    ));
-                }
-            }
+        let expected_raw = fs::read_to_string(&sidecar_path).map_err(|e| {
+            format!(
+                "Failed to read BLAKE3 sidecar file {:?}: {}",
+                sidecar_path, e
+            )
+        })?;
+        let expected_hash = expected_raw
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .trim();
+        if expected_hash.is_empty() {
+            return Err(format!(
+                "BLAKE3 sidecar file {:?} is empty or malformed.",
+                sidecar_path
+            ));
         }
+
+        let mut hasher = blake3::Hasher::new();
+        let f = File::open(backup_path).map_err(|e| e.to_string())?;
+        let mut reader = std::io::BufReader::with_capacity(256 * 1024, f);
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        let actual_hash = hasher.finalize().to_hex().to_string();
+        if actual_hash != expected_hash {
+            return Err(format!(
+                "Backup archive BLAKE3 checksum mismatch! File may be damaged or truncated.\nExpected: {}\nActual:   {}",
+                expected_hash, actual_hash
+            ));
+        }
+        blake3_verified = true;
+    } else {
+        restore_warning = Some(
+            "No .blake3 checksum sidecar was found for this backup archive; integrity was verified via SQLite/RocksDB checks only."
+                .to_string(),
+        );
     }
 
     // 3. Staging Extraction with Real-time Progress Tracking
@@ -292,60 +323,65 @@ where
     }
 
     // 5. Surgical In-Place Quarantine
-    // We rename ONLY the live database files and transient SQLite WAL/journal files,
-    // leaving Previews.lrdata and parent folder intact!
+    // We rename ONLY the live database files, transient SQLite WAL/journal files (for both .lrcat and legacy .lrcat-data),
+    // and Lightroom Settings/ (if included in archive), leaving Previews.lrdata and parent folder intact!
     let timestamp_str = Local::now().format("%Y%m%d_%H%M%S").to_string();
     let mut quarantined_paths = Vec::new();
+    let mut quarantined_pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
 
     let live_lrcat = catalog_dir.join(format!("{}.lrcat", target_catalog_name));
     let quarantine_lrcat = catalog_dir.join(format!("{}.lrcat.quarantined_{}", target_catalog_name, timestamp_str));
 
-    if live_lrcat.exists() {
-        fs::rename(&live_lrcat, &quarantine_lrcat)
-            .map_err(|e| format!("Failed to quarantine live .lrcat: {}", e))?;
-        quarantined_paths.push(quarantine_lrcat.to_string_lossy().to_string());
-    }
-
-    // Quarantine transient SQLite companion files (-wal, -shm, -journal) so leftover WAL pages from a crashed/corrupted session
-    // are never mistakenly replayed onto the healthy restored database!
     let live_lrcat_wal = catalog_dir.join(format!("{}.lrcat-wal", target_catalog_name));
     let quarantine_lrcat_wal = catalog_dir.join(format!("{}.lrcat-wal.quarantined_{}", target_catalog_name, timestamp_str));
-    if live_lrcat_wal.exists() {
-        fs::rename(&live_lrcat_wal, &quarantine_lrcat_wal)
-            .map_err(|e| format!("Failed to quarantine live .lrcat-wal: {}", e))?;
-        quarantined_paths.push(quarantine_lrcat_wal.to_string_lossy().to_string());
-    }
 
     let live_lrcat_shm = catalog_dir.join(format!("{}.lrcat-shm", target_catalog_name));
     let quarantine_lrcat_shm = catalog_dir.join(format!("{}.lrcat-shm.quarantined_{}", target_catalog_name, timestamp_str));
-    if live_lrcat_shm.exists() {
-        fs::rename(&live_lrcat_shm, &quarantine_lrcat_shm)
-            .map_err(|e| format!("Failed to quarantine live .lrcat-shm: {}", e))?;
-        quarantined_paths.push(quarantine_lrcat_shm.to_string_lossy().to_string());
-    }
 
     let live_lrcat_journal = catalog_dir.join(format!("{}.lrcat-journal", target_catalog_name));
     let quarantine_lrcat_journal = catalog_dir.join(format!("{}.lrcat-journal.quarantined_{}", target_catalog_name, timestamp_str));
-    if live_lrcat_journal.exists() {
-        fs::rename(&live_lrcat_journal, &quarantine_lrcat_journal)
-            .map_err(|e| format!("Failed to quarantine live .lrcat-journal: {}", e))?;
-        quarantined_paths.push(quarantine_lrcat_journal.to_string_lossy().to_string());
-    }
 
     let live_lrcat_data = catalog_dir.join(format!("{}.lrcat-data", target_catalog_name));
     let quarantine_lrcat_data = catalog_dir.join(format!("{}.lrcat-data.quarantined_{}", target_catalog_name, timestamp_str));
 
-    if live_lrcat_data.exists() {
-        if let Err(e) = fs::rename(&live_lrcat_data, &quarantine_lrcat_data) {
-            // Rollback lrcat and companions
-            let _ = fs::rename(&quarantine_lrcat, &live_lrcat);
-            let _ = fs::rename(&quarantine_lrcat_wal, &live_lrcat_wal);
-            let _ = fs::rename(&quarantine_lrcat_shm, &live_lrcat_shm);
-            let _ = fs::rename(&quarantine_lrcat_journal, &live_lrcat_journal);
-            let _ = fs::remove_dir_all(&temp_staging_dir);
-            return Err(format!("Failed to quarantine live .lrcat-data: {}", e));
+    let live_lrcat_data_wal = catalog_dir.join(format!("{}.lrcat-data-wal", target_catalog_name));
+    let quarantine_lrcat_data_wal = catalog_dir.join(format!("{}.lrcat-data-wal.quarantined_{}", target_catalog_name, timestamp_str));
+
+    let live_lrcat_data_shm = catalog_dir.join(format!("{}.lrcat-data-shm", target_catalog_name));
+    let quarantine_lrcat_data_shm = catalog_dir.join(format!("{}.lrcat-data-shm.quarantined_{}", target_catalog_name, timestamp_str));
+
+    let live_lrcat_data_journal = catalog_dir.join(format!("{}.lrcat-data-journal", target_catalog_name));
+    let quarantine_lrcat_data_journal = catalog_dir.join(format!("{}.lrcat-data-journal.quarantined_{}", target_catalog_name, timestamp_str));
+
+    let staged_settings = temp_staging_dir.join("settings");
+    let target_settings = catalog_dir.join("Lightroom Settings");
+    let quarantine_settings = catalog_dir.join(format!("Lightroom Settings.quarantined_{}", timestamp_str));
+
+    let mut quarantine_targets: Vec<(&Path, &Path, &str)> = vec![
+        (&live_lrcat, &quarantine_lrcat, "live .lrcat"),
+        (&live_lrcat_wal, &quarantine_lrcat_wal, "live .lrcat-wal"),
+        (&live_lrcat_shm, &quarantine_lrcat_shm, "live .lrcat-shm"),
+        (&live_lrcat_journal, &quarantine_lrcat_journal, "live .lrcat-journal"),
+        (&live_lrcat_data, &quarantine_lrcat_data, "live .lrcat-data"),
+        (&live_lrcat_data_wal, &quarantine_lrcat_data_wal, "live .lrcat-data-wal"),
+        (&live_lrcat_data_shm, &quarantine_lrcat_data_shm, "live .lrcat-data-shm"),
+        (&live_lrcat_data_journal, &quarantine_lrcat_data_journal, "live .lrcat-data-journal"),
+    ];
+
+    if staged_settings.is_dir() {
+        quarantine_targets.push((&target_settings, &quarantine_settings, "live Lightroom Settings"));
+    }
+
+    for (live, quarantined, label) in quarantine_targets {
+        if live.exists() {
+            if let Err(e) = fs::rename(live, quarantined) {
+                rollback_quarantined_paths(&quarantined_pairs, &temp_staging_dir);
+                let _ = fs::remove_dir_all(&temp_staging_dir);
+                return Err(format!("Failed to quarantine {}: {}", label, e));
+            }
+            quarantined_paths.push(quarantined.to_string_lossy().to_string());
+            quarantined_pairs.push((quarantined.to_path_buf(), live.to_path_buf()));
         }
-        quarantined_paths.push(quarantine_lrcat_data.to_string_lossy().to_string());
     }
 
     // 6. Live File Promotion
@@ -370,41 +406,18 @@ where
             restored_paths.push(live_lrcat_data.to_string_lossy().to_string());
         }
 
-        // Restore settings if present
-        let staged_settings = temp_staging_dir.join("settings");
+        // Restore Lightroom Settings directory atomically (including nested subdirectories)
         if staged_settings.is_dir() {
-            let target_settings = catalog_dir.join("Lightroom Settings");
-            let _ = fs::create_dir_all(&target_settings);
-            // Move settings contents
-            for entry in fs::read_dir(&staged_settings)? {
-                let entry = entry?;
-                let dest = target_settings.join(entry.file_name());
-                if dest.exists() {
-                    let _ = fs::remove_file(&dest);
-                }
-                let _ = fs::rename(entry.path(), dest);
-            }
+            fs::rename(&staged_settings, &target_settings)?;
+            restored_paths.push(target_settings.to_string_lossy().to_string());
         }
         Ok(())
     })();
 
     if let Err(e) = promote_result {
-        // Automatic Rollback
-        if quarantine_lrcat.exists() {
-            let _ = fs::rename(&quarantine_lrcat, &live_lrcat);
-        }
-        if quarantine_lrcat_wal.exists() {
-            let _ = fs::rename(&quarantine_lrcat_wal, &live_lrcat_wal);
-        }
-        if quarantine_lrcat_shm.exists() {
-            let _ = fs::rename(&quarantine_lrcat_shm, &live_lrcat_shm);
-        }
-        if quarantine_lrcat_journal.exists() {
-            let _ = fs::rename(&quarantine_lrcat_journal, &live_lrcat_journal);
-        }
-        if quarantine_lrcat_data.exists() {
-            let _ = fs::rename(&quarantine_lrcat_data, &live_lrcat_data);
-        }
+        // Automatic Rollback: clear any partially promoted live paths before restoring quarantined originals
+        // so Windows fs::rename never fails with AlreadyExists.
+        rollback_quarantined_paths(&quarantined_pairs, &temp_staging_dir);
         let _ = fs::remove_dir_all(&temp_staging_dir);
         return Err(format!("File promotion failed: {}. Quarantined catalog rolled back cleanly.", e));
     }
@@ -428,7 +441,34 @@ where
         lrcat_verified,
         data_store_verified,
         data_file_count,
+        blake3_verified,
+        warning: restore_warning,
     })
+}
+
+/// Restores quarantined files/directories back to their live locations.
+/// On Windows, `fs::rename` fails if the destination already exists, so any partially
+/// promoted live file or directory is moved into `staging_dir` (or removed) first.
+fn rollback_quarantined_paths(quarantined_pairs: &[(PathBuf, PathBuf)], staging_dir: &Path) {
+    let rollback_trash = staging_dir.join(".rollback_displaced");
+    let _ = fs::create_dir_all(&rollback_trash);
+
+    for (idx, (quarantined, live)) in quarantined_pairs.iter().rev().enumerate() {
+        if !quarantined.exists() {
+            continue;
+        }
+        if live.exists() {
+            let displaced = rollback_trash.join(format!("displaced_{}", idx));
+            if fs::rename(live, &displaced).is_err() {
+                if live.is_dir() {
+                    let _ = fs::remove_dir_all(live);
+                } else {
+                    let _ = fs::remove_file(live);
+                }
+            }
+        }
+        let _ = fs::rename(quarantined, live);
+    }
 }
 
 fn uuid_v4() -> String {

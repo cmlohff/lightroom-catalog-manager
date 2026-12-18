@@ -1,8 +1,10 @@
+use crate::commands::catalog_commands::normalize_windows_path;
 use crate::core::archiver::execute_snapshot;
 use crate::core::config::load_settings;
 use crate::core::restorer::execute_restore;
 use crate::core::retention::{
-    delete_quarantined_files, evaluate_directory_retention, prune_backup_files,
+    delete_quarantined_files, evaluate_directory_retention, matches_catalog_backup_filename,
+    prune_backup_files,
 };
 use crate::models::{
     BackupFileMeta, ProgressEvent, PruneReport, RestoreReport, RestoreRequest, RetentionReport,
@@ -18,14 +20,16 @@ pub async fn create_snapshot(
     on_progress: Channel<ProgressEvent>,
 ) -> Result<SnapshotReport, String> {
     let settings = load_settings();
-    let nas_target = request
+    let raw_nas_target = request
         .custom_nas_path
         .unwrap_or(settings.nas_target_path);
+    let nas_target = normalize_windows_path(&raw_nas_target);
     let level = settings.zstd_compression_level;
 
     tokio::task::spawn_blocking(move || {
         let report = execute_snapshot(
             &request.catalog_dir,
+            request.catalog_name.as_deref(),
             request.replicate_to_nas,
             &nas_target,
             level,
@@ -80,6 +84,7 @@ pub async fn restore_snapshot(
         let res = execute_restore(
             &request.backup_file_path,
             &request.catalog_dir,
+            request.catalog_name.as_deref(),
             true, // enforce_process_check
             |ev| {
                 let _ = on_progress.send(ev);
@@ -100,7 +105,7 @@ pub async fn get_catalog_backups(
     catalog_name: String,
 ) -> Result<Vec<BackupFileMeta>, String> {
     let settings = load_settings();
-    let nas_target = settings.nas_target_path;
+    let nas_target = normalize_windows_path(&settings.nas_target_path);
 
     tokio::task::spawn_blocking(move || {
         let mut all_backups = Vec::new();
@@ -113,7 +118,7 @@ pub async fn get_catalog_backups(
                 for entry in entries.flatten() {
                     let p = entry.path();
                     if let Some(fname) = p.file_name().and_then(|s| s.to_str()) {
-                        if fname.starts_with(&catalog_name) && fname.ends_with(".tar.zst") {
+                        if matches_catalog_backup_filename(fname, &catalog_name) {
                             if let Some(dt) = crate::core::retention::parse_backup_timestamp(fname) {
                                 let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
                                 let sidecar_exists = local_dir.join(format!("{}.blake3", fname)).exists();
@@ -139,7 +144,7 @@ pub async fn get_catalog_backups(
                 for entry in entries.flatten() {
                     let p = entry.path();
                     if let Some(fname) = p.file_name().and_then(|s| s.to_str()) {
-                        if fname.starts_with(&catalog_name) && fname.ends_with(".tar.zst") {
+                        if matches_catalog_backup_filename(fname, &catalog_name) {
                             if let Some(dt) = crate::core::retention::parse_backup_timestamp(fname) {
                                 let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
                                 let sidecar_exists = nas_dir.join(format!("{}.blake3", fname)).exists();

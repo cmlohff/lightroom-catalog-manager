@@ -34,6 +34,7 @@ fn test_restorer_surgical_in_place_quarantine_and_preview_preservation() {
     let nas_dir = dir.path().join("MockNAS");
     let snap_res = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("Studio-2026"),
         false,
         nas_dir.to_str().unwrap(),
         1,
@@ -52,11 +53,14 @@ fn test_restorer_surgical_in_place_quarantine_and_preview_preservation() {
     let restore_res = execute_restore(
         &backup_archive,
         catalog_dir.to_str().unwrap(),
+        Some("Studio-2026"),
         false, // bypass process check for automated test
         |_| {},
     );
     assert!(restore_res.is_ok(), "Restore should succeed: {:?}", restore_res.err());
     let restore_report = restore_res.unwrap();
+    assert!(restore_report.blake3_verified);
+    assert!(restore_report.warning.is_none());
 
     // 7. Verification:
     // a. Restored files verified
@@ -103,6 +107,7 @@ fn test_restorer_with_directory_lrcat_data() {
     let nas_dir = dir.path().join("MockNAS");
     let snap_res = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("Masks-Catalog"),
         false,
         nas_dir.to_str().unwrap(),
         1,
@@ -120,6 +125,7 @@ fn test_restorer_with_directory_lrcat_data() {
     let restore_res = execute_restore(
         &snap_report.local_backup_path,
         catalog_dir.to_str().unwrap(),
+        Some("Masks-Catalog"),
         false,
         |_| {},
     );
@@ -154,6 +160,7 @@ fn test_restore_quarantines_wal_and_prevents_stale_replay() {
     // Snapshot healthy database
     let snap_res = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("WAL-Catalog"),
         false,
         dir.path().join("MockNAS").to_str().unwrap(),
         1,
@@ -173,6 +180,7 @@ fn test_restore_quarantines_wal_and_prevents_stale_replay() {
     let restore_res = execute_restore(
         &backup_path,
         catalog_dir.to_str().unwrap(),
+        Some("WAL-Catalog"),
         false,
         |_| {},
     );
@@ -206,6 +214,7 @@ fn test_restore_lock_check_and_mismatch_with_different_folder_name() {
     // Snapshot Travel catalog
     let snap_res = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("Travel"),
         false,
         dir.path().join("MockNAS").to_str().unwrap(),
         1,
@@ -223,6 +232,7 @@ fn test_restore_lock_check_and_mismatch_with_different_folder_name() {
     let restore_res = execute_restore(
         &backup_path,
         catalog_dir.to_str().unwrap(),
+        None,
         false,
         |_| {},
     );
@@ -244,6 +254,7 @@ fn test_restore_lock_check_and_mismatch_with_different_folder_name() {
     let mismatch_res = execute_restore(
         &backup_path,
         wedding_dir.to_str().unwrap(),
+        Some("Wedding"),
         false,
         |_| {},
     );
@@ -260,30 +271,240 @@ fn test_restore_rejects_corrupted_rocksdb_structure() {
     let lrcat_path = catalog_dir.join("CorruptRocksDB.lrcat");
     let conn = Connection::open(&lrcat_path).unwrap();
     conn.execute("CREATE TABLE photos (id INTEGER);", []).unwrap();
+    conn.execute("INSERT INTO photos VALUES (1);", []).unwrap();
     drop(conn);
 
-    let lrcat_data_dir = catalog_dir.join("CorruptRocksDB.lrcat-data");
+    // Build a backup archive whose .lrcat is valid, but whose RocksDB .lrcat-data has CURRENT pointing to a missing MANIFEST
+    let corrupt_src = dir.path().join("corrupt_archive_src");
+    let corrupt_data_dir = corrupt_src.join("CorruptRocksDB.lrcat-data");
+    fs::create_dir_all(&corrupt_data_dir).unwrap();
+    fs::write(corrupt_data_dir.join("CURRENT"), b"MANIFEST-DOESNOTEXIST\n").unwrap();
+
+    let backup_path = dir.path().join("CorruptRocksDB_backup_2026-11-01_120000.tar.zst");
+    {
+        let out_file = fs::File::create(&backup_path).unwrap();
+        let encoder = zstd::stream::Encoder::new(out_file, 1).unwrap();
+        let mut tar_builder = tar::Builder::new(encoder);
+        let mut lrcat_f = fs::File::open(&lrcat_path).unwrap();
+        tar_builder
+            .append_file("catalog/CorruptRocksDB.lrcat", &mut lrcat_f)
+            .unwrap();
+        tar_builder
+            .append_dir_all("catalog/CorruptRocksDB.lrcat-data", &corrupt_data_dir)
+            .unwrap();
+        let encoder = tar_builder.into_inner().unwrap();
+        encoder.finish().unwrap();
+    }
+
+    let restore_res = execute_restore(
+        backup_path.to_str().unwrap(),
+        catalog_dir.to_str().unwrap(),
+        Some("CorruptRocksDB"),
+        false,
+        |_| {},
+    );
+    assert!(
+        restore_res.is_err(),
+        "execute_restore must reject archive with corrupted RocksDB structure"
+    );
+    let err = restore_res.unwrap_err();
+    assert!(
+        err.contains("RocksDB") && err.contains("does not exist"),
+        "Unexpected error message: {}",
+        err
+    );
+    // Live catalog must remain untouched
+    assert!(verify_database_integrity(&lrcat_path).is_ok());
+}
+
+#[test]
+fn test_restore_rollback_on_lrcat_data_promotion_failure() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("RollbackCatalog");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    // 1. Create initial catalog + .lrcat-data and snapshot it
+    let lrcat_path = catalog_dir.join("RollbackCatalog.lrcat");
+    let conn = Connection::open(&lrcat_path).unwrap();
+    conn.execute("CREATE TABLE state (version TEXT);", []).unwrap();
+    conn.execute("INSERT INTO state VALUES ('backup_v1');", []).unwrap();
+    drop(conn);
+
+    let lrcat_data_dir = catalog_dir.join("RollbackCatalog.lrcat-data");
     fs::create_dir_all(&lrcat_data_dir).unwrap();
     fs::write(lrcat_data_dir.join("CURRENT"), b"MANIFEST-000001\n").unwrap();
-    fs::write(lrcat_data_dir.join("MANIFEST-000001"), b"manifest_data").unwrap();
+    fs::write(lrcat_data_dir.join("MANIFEST-000001"), b"v1_manifest").unwrap();
 
-    let snap_res = execute_snapshot(
+    let snap = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("RollbackCatalog"),
         false,
         dir.path().join("MockNAS").to_str().unwrap(),
         1,
         false,
         |_| {},
+    )
+    .unwrap();
+
+    // 2. Mutate live catalog to v2 so we can verify rollback restores v2 (not backup_v1)
+    let conn2 = Connection::open(&lrcat_path).unwrap();
+    conn2.execute("UPDATE state SET version = 'live_v2';", []).unwrap();
+    drop(conn2);
+    fs::write(lrcat_data_dir.join("MANIFEST-000001"), b"v2_manifest").unwrap();
+
+    // 3. During the Promoting phase (after quarantine, before live promotion),
+    // create a non-empty blocking directory at live_lrcat_data so that:
+    // - promoting staged .lrcat -> live_lrcat SUCCEEDS
+    // - promoting staged .lrcat-data -> live_lrcat_data FAILS on Windows
+    // - rollback must displace the newly promoted live_lrcat before restoring quarantined live_v2!
+    let blocker_target = lrcat_data_dir.clone();
+    let restore_res = execute_restore(
+        &snap.local_backup_path,
+        catalog_dir.to_str().unwrap(),
+        Some("RollbackCatalog"),
+        false,
+        |ev| {
+            if ev.phase == "Promoting" {
+                fs::create_dir_all(&blocker_target).unwrap();
+                fs::write(blocker_target.join("blocker.tmp"), b"block_rename").unwrap();
+            }
+        },
     );
-    assert!(snap_res.is_ok());
-    let _backup_path = snap_res.unwrap().local_backup_path;
 
-    // Simulate archive corruption: remove MANIFEST from data directory and create a corrupt archive manually or test extraction validation
-    // Here we test restore validation logic when extracted RocksDB is missing its MANIFEST
-    let corrupted_data_dir = dir.path().join("CorruptedExtracted.lrcat-data");
-    fs::create_dir_all(&corrupted_data_dir).unwrap();
-    fs::write(corrupted_data_dir.join("CURRENT"), b"MANIFEST-DOESNOTEXIST\n").unwrap();
+    assert!(restore_res.is_err(), "Promotion must fail when .lrcat-data target is blocked");
+    assert!(restore_res.unwrap_err().contains("rolled back cleanly"));
 
-    use lightroom_catalog_manager_lib::core::integrity::verify_rocksdb_structure;
-    assert!(verify_rocksdb_structure(&corrupted_data_dir).is_err());
+    // 4. Verify live .lrcat was rolled back to 'live_v2' and .lrcat-data to 'v2_manifest'
+    let check_conn = Connection::open(&lrcat_path).unwrap();
+    let version: String = check_conn
+        .query_row("SELECT version FROM state;", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, "live_v2", "Rollback must restore original live .lrcat on Windows");
+    assert_eq!(
+        fs::read(lrcat_data_dir.join("MANIFEST-000001")).unwrap(),
+        b"v2_manifest",
+        "Rollback must restore original .lrcat-data"
+    );
+}
+
+#[test]
+fn test_restore_nested_lightroom_settings_and_legacy_data_journals() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("SettingsCatalog");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    // Primary .lrcat
+    let lrcat_path = catalog_dir.join("SettingsCatalog.lrcat");
+    let conn = Connection::open(&lrcat_path).unwrap();
+    conn.execute("CREATE TABLE photos (id INTEGER);", []).unwrap();
+    drop(conn);
+
+    // Legacy SQLite .lrcat-data
+    let lrcat_data_path = catalog_dir.join("SettingsCatalog.lrcat-data");
+    let conn_data = Connection::open(&lrcat_data_path).unwrap();
+    conn_data.execute("CREATE TABLE masks (id INTEGER);", []).unwrap();
+    drop(conn_data);
+
+    // Nested Lightroom Settings/Develop Presets/User/custom.xmp
+    let nested_preset_dir = catalog_dir
+        .join("Lightroom Settings")
+        .join("Develop Presets")
+        .join("User");
+    fs::create_dir_all(&nested_preset_dir).unwrap();
+    let preset_file = nested_preset_dir.join("custom.xmp");
+    fs::write(&preset_file, b"<xmp>OriginalPresetV1</xmp>").unwrap();
+
+    // Snapshot
+    let snap = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        Some("SettingsCatalog"),
+        false,
+        dir.path().join("MockNAS").to_str().unwrap(),
+        1,
+        false,
+        |_| {},
+    )
+    .unwrap();
+
+    // Modify nested preset and plant leftover legacy .lrcat-data-wal / -shm files
+    fs::write(&preset_file, b"<xmp>CorruptedPresetV2</xmp>").unwrap();
+    let data_wal = catalog_dir.join("SettingsCatalog.lrcat-data-wal");
+    let data_shm = catalog_dir.join("SettingsCatalog.lrcat-data-shm");
+    fs::write(&data_wal, b"stale_data_wal").unwrap();
+    fs::write(&data_shm, b"stale_data_shm").unwrap();
+
+    // Restore
+    let rep = execute_restore(
+        &snap.local_backup_path,
+        catalog_dir.to_str().unwrap(),
+        Some("SettingsCatalog"),
+        false,
+        |_| {},
+    )
+    .expect("Restore with nested Lightroom Settings must succeed");
+
+    // Verify nested preset restored cleanly
+    assert_eq!(fs::read(&preset_file).unwrap(), b"<xmp>OriginalPresetV1</xmp>");
+    assert!(rep
+        .quarantined_files
+        .iter()
+        .any(|f| f.contains("Lightroom Settings.quarantined_")));
+
+    // Verify legacy .lrcat-data-wal and -shm were quarantined
+    assert!(!data_wal.exists(), "Legacy .lrcat-data-wal must be quarantined");
+    assert!(!data_shm.exists(), "Legacy .lrcat-data-shm must be quarantined");
+    assert!(rep
+        .quarantined_files
+        .iter()
+        .any(|f| f.contains(".lrcat-data-wal.quarantined_")));
+    assert!(rep
+        .quarantined_files
+        .iter()
+        .any(|f| f.contains(".lrcat-data-shm.quarantined_")));
+}
+
+#[test]
+fn test_restore_reports_missing_blake3_sidecar() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("NoSidecarCatalog");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    let lrcat_path = catalog_dir.join("NoSidecarCatalog.lrcat");
+    let conn = Connection::open(&lrcat_path).unwrap();
+    conn.execute("CREATE TABLE photos (id INTEGER);", []).unwrap();
+    drop(conn);
+
+    let snap = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        Some("NoSidecarCatalog"),
+        false,
+        dir.path().join("MockNAS").to_str().unwrap(),
+        1,
+        false,
+        |_| {},
+    )
+    .unwrap();
+
+    // Delete the .blake3 sidecar file before restoring
+    let sidecar_path = format!("{}.blake3", snap.local_backup_path);
+    fs::remove_file(&sidecar_path).unwrap();
+
+    let rep = execute_restore(
+        &snap.local_backup_path,
+        catalog_dir.to_str().unwrap(),
+        Some("NoSidecarCatalog"),
+        false,
+        |_| {},
+    )
+    .expect("Restore without sidecar should succeed with warning");
+
+    assert!(!rep.blake3_verified, "blake3_verified must be false when sidecar is absent");
+    assert!(
+        rep.warning
+            .as_deref()
+            .unwrap_or_default()
+            .contains("No .blake3 checksum sidecar"),
+        "Expected missing-sidecar warning, got: {:?}",
+        rep.warning
+    );
 }

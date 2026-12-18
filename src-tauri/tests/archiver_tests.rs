@@ -36,6 +36,7 @@ fn test_archiver_snapshot_and_preview_exclusion() {
     let nas_dir = dir.path().join("MockNAS");
     let report = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("Travel-2026"),
         false, // replicate_to_nas
         nas_dir.to_str().unwrap(),
         1,     // zstd level 1 for test speed
@@ -117,6 +118,7 @@ fn test_archiver_snapshot_with_directory_lrcat_data() {
     let nas_dir = dir.path().join("MockNAS");
     let report = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("RocksDB-Catalog"),
         false, // replicate_to_nas
         nas_dir.to_str().unwrap(),
         1,     // zstd level 1
@@ -180,6 +182,7 @@ fn test_archiver_snapshot_with_nas_replication_and_hash_verification() {
 
     let report = execute_snapshot(
         catalog_dir.to_str().unwrap(),
+        Some("Replicated-Catalog"),
         true, // replicate_to_nas enabled
         nas_dir.to_str().unwrap(),
         1,
@@ -223,5 +226,69 @@ fn test_archiver_snapshot_with_nas_replication_and_hash_verification() {
             name
         );
     }
+}
+
+#[test]
+fn test_archiver_multi_lrcat_explicit_targeting() {
+    let dir = tempdir().unwrap();
+    let catalog_dir = dir.path().join("SharedFolder");
+    fs::create_dir_all(&catalog_dir).unwrap();
+
+    // Create two distinct .lrcat files in the same directory
+    let old_lrcat = catalog_dir.join("Master.lrcat");
+    let conn1 = Connection::open(&old_lrcat).unwrap();
+    conn1.execute("CREATE TABLE photos (id INTEGER, tag TEXT);", []).unwrap();
+    conn1.execute("INSERT INTO photos VALUES (1, 'old_catalog');", []).unwrap();
+    drop(conn1);
+
+    let new_lrcat = catalog_dir.join("Master-v13.lrcat");
+    let conn2 = Connection::open(&new_lrcat).unwrap();
+    conn2.execute("CREATE TABLE photos (id INTEGER, tag TEXT);", []).unwrap();
+    conn2.execute("INSERT INTO photos VALUES (2, 'new_catalog');", []).unwrap();
+    drop(conn2);
+
+    let nas_dir = dir.path().join("MockNAS");
+
+    // 1. Omitting catalog_name must fail rather than blindly picking the first directory entry
+    let ambiguous = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        None,
+        false,
+        nas_dir.to_str().unwrap(),
+        1,
+        false,
+        |_| {},
+    );
+    assert!(
+        ambiguous.is_err(),
+        "Ambiguous multi-.lrcat directory must require explicit catalog_name"
+    );
+    assert!(ambiguous.unwrap_err().contains("Multiple .lrcat files"));
+
+    // 2. Specifying catalog_name targets the exact requested catalog
+    let report = execute_snapshot(
+        catalog_dir.to_str().unwrap(),
+        Some("Master-v13"),
+        false,
+        nas_dir.to_str().unwrap(),
+        1,
+        false,
+        |_| {},
+    )
+    .expect("Explicitly targeted snapshot must succeed");
+
+    assert_eq!(report.catalog_name, "Master-v13");
+
+    let file = File::open(&report.local_backup_path).unwrap();
+    let decoder = zstd::stream::Decoder::new(file).unwrap();
+    let mut archive = tar::Archive::new(decoder);
+    let paths: Vec<String> = archive
+        .entries()
+        .unwrap()
+        .map(|e| e.unwrap().path().unwrap().to_string_lossy().to_string())
+        .collect();
+
+    assert!(paths.iter().any(|p| p.ends_with("Master-v13.lrcat")));
+    assert!(!paths.iter().any(|p| p.ends_with("Master.lrcat")));
 }
 

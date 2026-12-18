@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TopBar } from "./components/TopBar";
 import { CatalogGrid } from "./components/CatalogGrid";
 import { SnapshotModal } from "./components/SnapshotModal";
@@ -18,8 +18,11 @@ export function App() {
   // Active Modals & Drawers
   const [snapshotCatalog, setSnapshotCatalog] = useState<CatalogInfo | null>(null);
   const [restoreCatalog, setRestoreCatalog] = useState<CatalogInfo | null>(null);
+  const [restoreInitialBackupPath, setRestoreInitialBackupPath] = useState<string | null>(null);
   const [backupsCatalog, setBackupsCatalog] = useState<CatalogInfo | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [operationRunning, setOperationRunning] = useState(false);
+  const envCheckInFlightRef = useRef(false);
 
   // Load initial settings and environment
   useEffect(() => {
@@ -44,12 +47,16 @@ export function App() {
     }
   };
 
-  // Keyboard shortcuts (Esc to close drawers/modals, Ctrl+R / F5 to refresh)
+  // Keyboard shortcuts (Esc to close drawers/modals unless an operation is running, Ctrl+R / F5 to refresh)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (operationRunning) {
+          return;
+        }
         setSnapshotCatalog(null);
         setRestoreCatalog(null);
+        setRestoreInitialBackupPath(null);
         setBackupsCatalog(null);
         setIsSettingsOpen(false);
       } else if ((e.ctrlKey && e.key.toLowerCase() === "r") || e.key === "F5") {
@@ -59,7 +66,7 @@ export function App() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [settings]);
+  }, [settings, operationRunning]);
 
   // Window size and maximize persistence across restarts
   useEffect(() => {
@@ -112,22 +119,41 @@ export function App() {
     };
   }, []);
 
-  // Poll environment periodically (e.g. detect when Lightroom opens or closes)
+  // Poll environment periodically with a non-overlapping loop (waits for previous check to finish)
   useEffect(() => {
-    const interval = setInterval(() => {
-      if (settings) {
-        checkEnvironment(settings.nas_target_path);
+    if (!settings) return;
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timerId = setTimeout(async () => {
+        if (cancelled) return;
+        await checkEnvironment(settings.nas_target_path);
+        scheduleNext();
+      }, 4000);
+    };
+
+    scheduleNext();
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        clearTimeout(timerId);
       }
-    }, 4000);
-    return () => clearInterval(interval);
+    };
   }, [settings]);
 
   const checkEnvironment = async (nasPath?: string) => {
+    if (envCheckInFlightRef.current) return;
+    envCheckInFlightRef.current = true;
     try {
       const status = await api.checkEnvironment(nasPath);
       setEnv(status);
     } catch (err) {
       console.error("Environment check error:", err);
+    } finally {
+      envCheckInFlightRef.current = false;
     }
   };
 
@@ -143,10 +169,11 @@ export function App() {
     }
   };
 
-  const handleRefresh = async () => {
-    if (settings) {
-      await checkEnvironment(settings.nas_target_path);
-      await scanCatalogs(settings.scan_root);
+  const handleRefresh = async (overrideSettings?: AppSettings) => {
+    const activeSettings = overrideSettings ?? settings;
+    if (activeSettings) {
+      await checkEnvironment(activeSettings.nas_target_path);
+      await scanCatalogs(activeSettings.scan_root);
     }
   };
 
@@ -167,7 +194,7 @@ export function App() {
 
   const handleSettingsSaved = (newSettings: AppSettings) => {
     setSettings(newSettings);
-    handleRefresh();
+    handleRefresh(newSettings);
   };
 
   return (
@@ -188,7 +215,10 @@ export function App() {
           lightroomRunning={env?.lightroom_running || false}
           scanRoot={settings?.scan_root || "C:\\Lightroom Catalogs"}
           onSnapshot={(cat) => setSnapshotCatalog(cat)}
-          onRestore={(cat) => setRestoreCatalog(cat)}
+          onRestore={(cat) => {
+            setRestoreInitialBackupPath(null);
+            setRestoreCatalog(cat);
+          }}
           onViewBackups={(cat) => setBackupsCatalog(cat)}
           onOpenSettings={() => setIsSettingsOpen(true)}
         />
@@ -201,7 +231,10 @@ export function App() {
           nasReachable={env?.nas_reachable || false}
           nasPath={settings?.nas_target_path || "Z:\\Photos\\_lightroom-catalog-backups"}
           localFreeSpaceBytes={env?.local_free_space_bytes}
-          onClose={() => setSnapshotCatalog(null)}
+          onRunningChange={setOperationRunning}
+          onClose={() => {
+            if (!operationRunning) setSnapshotCatalog(null);
+          }}
           onSuccess={() => {
             handleRefresh();
           }}
@@ -212,7 +245,14 @@ export function App() {
       {restoreCatalog && (
         <RestoreModal
           catalog={restoreCatalog}
-          onClose={() => setRestoreCatalog(null)}
+          initialBackupPath={restoreInitialBackupPath}
+          onRunningChange={setOperationRunning}
+          onClose={() => {
+            if (!operationRunning) {
+              setRestoreCatalog(null);
+              setRestoreInitialBackupPath(null);
+            }
+          }}
           onSuccess={() => {
             handleRefresh();
           }}
@@ -225,7 +265,8 @@ export function App() {
           catalog={backupsCatalog}
           retentionLimit={settings?.retention_count || 3}
           onClose={() => setBackupsCatalog(null)}
-          onRestoreFromBackup={(_backupPath) => {
+          onRestoreFromBackup={(backupPath) => {
+            setRestoreInitialBackupPath(backupPath);
             setRestoreCatalog(backupsCatalog);
           }}
           onDataChanged={() => {

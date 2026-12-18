@@ -32,6 +32,7 @@ export interface CatalogInfo {
 
 export interface SnapshotRequest {
   catalog_dir: string;
+  catalog_name?: string;
   replicate_to_nas: boolean;
   custom_nas_path?: string;
 }
@@ -52,6 +53,7 @@ export interface SnapshotReport {
 export interface RestoreRequest {
   backup_file_path: string;
   catalog_dir: string;
+  catalog_name?: string;
 }
 
 export interface RestoreReport {
@@ -62,6 +64,8 @@ export interface RestoreReport {
   lrcat_verified: boolean;
   data_store_verified: boolean;
   data_file_count: number;
+  blake3_verified: boolean;
+  warning?: string;
 }
 
 export interface BackupFileMeta {
@@ -83,6 +87,7 @@ export interface RetentionReport {
 export interface PruneReport {
   deleted_files: string[];
   bytes_freed: number;
+  warnings?: string[];
 }
 
 export interface ProgressEvent {

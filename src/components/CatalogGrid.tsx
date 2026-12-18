@@ -118,7 +118,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
           {filteredCatalogs.map((catalog) => (
             <CatalogCard
-              key={catalog.catalog_dir}
+              key={catalog.lrcat_file_path}
               catalog={catalog}
               disabled={lightroomRunning}
               onSnapshot={onSnapshot}

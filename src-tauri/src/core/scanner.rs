@@ -1,5 +1,5 @@
 use crate::core::process::is_catalog_locked;
-use crate::core::retention::clean_orphaned_tmp_files;
+use crate::core::retention::{clean_orphaned_tmp_files, matches_catalog_backup_filename};
 use crate::models::CatalogInfo;
 use chrono::{DateTime, Local};
 use std::collections::HashMap;
@@ -148,7 +148,7 @@ pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<
                             if let Ok(entries) = fs::read_dir(&local_backups_dir) {
                                 for b in entries.flatten() {
                                     if let Some(fname) = b.file_name().to_str() {
-                                        if fname.starts_with(&catalog_stem) && fname.ends_with(".tar.zst") {
+                                        if matches_catalog_backup_filename(fname, &catalog_stem) {
                                             local_backup_count += 1;
                                         }
                                     }
@@ -164,7 +164,7 @@ pub fn scan_catalogs_in_root(root_dir: &Path, nas_target_root: &Path) -> Result<
                             if let Ok(entries) = fs::read_dir(&nas_catalog_dir) {
                                 for b in entries.flatten() {
                                     if let Some(fname) = b.file_name().to_str() {
-                                        if fname.starts_with(&catalog_stem) && fname.ends_with(".tar.zst") {
+                                        if matches_catalog_backup_filename(fname, &catalog_stem) {
                                             nas_backup_count += 1;
                                         }
                                     }

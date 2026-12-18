@@ -14,12 +14,16 @@ import { api } from "../services/ipc";
 
 interface RestoreModalProps {
   catalog: CatalogInfo | null;
+  initialBackupPath?: string | null;
+  onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSuccess: () => void;
 }
 
 export const RestoreModal: React.FC<RestoreModalProps> = ({
   catalog,
+  initialBackupPath,
+  onRunningChange,
   onClose,
   onSuccess,
 }) => {
@@ -35,7 +39,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
     if (catalog) {
       loadBackups();
     }
-  }, [catalog]);
+  }, [catalog, initialBackupPath]);
 
   const loadBackups = async () => {
     if (!catalog) return;
@@ -43,8 +47,12 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
     try {
       const list = await api.getCatalogBackups(catalog.catalog_dir, catalog.catalog_name);
       setBackups(list);
-      if (list.length > 0) {
+      if (initialBackupPath && list.some((b) => b.path === initialBackupPath)) {
+        setSelectedBackup(initialBackupPath);
+      } else if (list.length > 0) {
         setSelectedBackup(list[0].path);
+      } else {
+        setSelectedBackup("");
       }
     } catch (err: any) {
       setError(err?.toString() || "Failed to load backups");
@@ -58,6 +66,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
   const handleStartRestore = async () => {
     if (!selectedBackup) return;
     setRunning(true);
+    onRunningChange?.(true);
     setError(null);
     setReport(null);
 
@@ -66,6 +75,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
         {
           backup_file_path: selectedBackup,
           catalog_dir: catalog.catalog_dir,
+          catalog_name: catalog.catalog_name,
         },
         (ev) => {
           setProgress(ev);
@@ -77,6 +87,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
       setError(typeof err === "string" ? err : err.message || "Restoration failed");
     } finally {
       setRunning(false);
+      onRunningChange?.(false);
     }
   };
 
@@ -224,10 +235,22 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                         <span>✓</span> RocksDB AI mask store verified ({report.data_file_count} files)
                       </p>
                     )}
+                    {report.blake3_verified && (
+                      <p className="flex items-center gap-1.5 text-brand-emerald">
+                        <span>✓</span> Archive BLAKE3 checksum verified
+                      </p>
+                    )}
                     <p className="text-gray-400 pt-0.5">All preview caches preserved in place.</p>
                   </div>
                 </div>
               </div>
+
+              {report.warning && (
+                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber text-xs flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{report.warning}</span>
+                </div>
+              )}
 
               <div className="p-4 rounded-xl bg-surface-dark border border-surface-border space-y-2 text-xs">
                 <div>

@@ -60,4 +60,44 @@ fn test_evaluate_retention_and_pruning() {
     assert!(!backups_dir.join("Master_backup_2026-11-01_100000.tar.zst").exists());
     assert!(!backups_dir.join("Master_backup_2026-11-01_100000.tar.zst.blake3").exists());
     assert!(backups_dir.join("Master_backup_2026-11-01_140000.tar.zst").exists());
+    assert!(prune_rep.warnings.is_empty());
+}
+
+#[test]
+fn test_retention_prefix_collision_isolation() {
+    let dir = tempdir().unwrap();
+    let backups_dir = dir.path().join("Backups");
+    std::fs::create_dir_all(&backups_dir).unwrap();
+
+    // Two catalogs where one stem is a prefix of the other
+    let master_files = [
+        "Master_backup_2026-11-01_100000.tar.zst",
+        "Master_backup_2026-11-01_110000.tar.zst",
+    ];
+    let master_2026_files = [
+        "Master-2026_backup_2026-11-01_100000.tar.zst",
+        "Master-2026_backup_2026-11-01_110000.tar.zst",
+        "Master-2026_backup_2026-11-01_120000.tar.zst",
+    ];
+
+    for name in master_files.iter().chain(master_2026_files.iter()) {
+        std::fs::write(backups_dir.join(name), b"archive").unwrap();
+    }
+
+    // Evaluating "Master" with limit 2 must NOT match "Master-2026" backups
+    let master_report = evaluate_directory_retention(&backups_dir, "Master", 2, false).unwrap();
+    assert_eq!(master_report.total_backups, 2);
+    assert!(
+        master_report.expired_candidates.is_empty(),
+        "Master must not mark Master-2026 backups as expired"
+    );
+
+    // Evaluating "Master-2026" with limit 1 must expire only the 2 oldest Master-2026 backups
+    let m2026_report = evaluate_directory_retention(&backups_dir, "Master-2026", 1, false).unwrap();
+    assert_eq!(m2026_report.total_backups, 3);
+    assert_eq!(m2026_report.expired_candidates.len(), 2);
+    assert!(m2026_report
+        .expired_candidates
+        .iter()
+        .all(|c| c.filename.starts_with("Master-2026_backup_")));
 }

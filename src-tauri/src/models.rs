@@ -51,6 +51,8 @@ pub struct CatalogInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotRequest {
     pub catalog_dir: String,
+    #[serde(default)]
+    pub catalog_name: Option<String>,
     pub replicate_to_nas: bool,
     pub custom_nas_path: Option<String>,
 }
@@ -73,6 +75,8 @@ pub struct SnapshotReport {
 pub struct RestoreRequest {
     pub backup_file_path: String,
     pub catalog_dir: String,
+    #[serde(default)]
+    pub catalog_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +88,8 @@ pub struct RestoreReport {
     pub lrcat_verified: bool,
     pub data_store_verified: bool,
     pub data_file_count: usize,
+    pub blake3_verified: bool,
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +114,8 @@ pub struct RetentionReport {
 pub struct PruneReport {
     pub deleted_files: Vec<String>,
     pub bytes_freed: u64,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

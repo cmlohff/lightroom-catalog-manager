@@ -48,6 +48,7 @@ impl<W: Write> Write for HashingWriter<W> {
 
 pub fn execute_snapshot<F>(
     catalog_dir_str: &str,
+    catalog_name: Option<&str>,
     replicate_to_nas: bool,
     nas_target_root: &str,
     compression_level: i32,
@@ -68,24 +69,41 @@ where
         return Err("Adobe Lightroom is currently running. Please close Lightroom before initiating a catalog backup.".to_string());
     }
 
-    // Find the primary .lrcat file
-    let mut lrcat_file: Option<PathBuf> = None;
-    for entry in fs::read_dir(catalog_dir).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let p = entry.path();
-        if p.is_file() {
-            if let Some(ext) = p.extension() {
-                if ext.eq_ignore_ascii_case("lrcat") {
-                    lrcat_file = Some(p);
-                    break;
+    // Resolve the exact target .lrcat file
+    let lrcat_path = if let Some(raw_name) = catalog_name.map(str::trim).filter(|s| !s.is_empty()) {
+        let stem = raw_name.strip_suffix(".lrcat").unwrap_or(raw_name);
+        let candidate = catalog_dir.join(format!("{}.lrcat", stem));
+        if !candidate.is_file() {
+            return Err(format!(
+                "Specified catalog '{}.lrcat' not found in directory {:?}",
+                stem, catalog_dir
+            ));
+        }
+        candidate
+    } else {
+        let mut lrcat_files: Vec<PathBuf> = Vec::new();
+        for entry in fs::read_dir(catalog_dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(ext) = p.extension() {
+                    if ext.eq_ignore_ascii_case("lrcat") {
+                        lrcat_files.push(p);
+                    }
                 }
             }
         }
-    }
-
-    let lrcat_path = lrcat_file.ok_or_else(|| {
-        format!("No .lrcat file found in directory {:?}", catalog_dir)
-    })?;
+        match lrcat_files.len() {
+            0 => return Err(format!("No .lrcat file found in directory {:?}", catalog_dir)),
+            1 => lrcat_files.remove(0),
+            _ => {
+                return Err(format!(
+                    "Multiple .lrcat files found in directory {:?}. Specify an explicit catalog_name to avoid targeting the wrong catalog.",
+                    catalog_dir
+                ));
+            }
+        }
+    };
 
     let catalog_stem = lrcat_path
         .file_stem()

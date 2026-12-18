@@ -17,6 +17,7 @@ interface SnapshotModalProps {
   nasReachable: boolean;
   nasPath: string;
   localFreeSpaceBytes?: number;
+  onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -26,6 +27,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
   nasReachable,
   nasPath,
   localFreeSpaceBytes,
+  onRunningChange,
   onClose,
   onSuccess,
 }) => {
@@ -48,6 +50,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
   const handleStartSnapshot = async () => {
     setRunning(true);
+    onRunningChange?.(true);
     setError(null);
     setReport(null);
 
@@ -56,6 +59,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
       const result = await api.createSnapshot(
         {
           catalog_dir: catalog.catalog_dir,
+          catalog_name: catalog.catalog_name,
           replicate_to_nas: (nasReachable && replicateToNas) || hasCustomTarget,
           custom_nas_path: hasCustomTarget ? customPath.trim() : undefined,
         },
@@ -69,6 +73,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
       setError(typeof err === "string" ? err : err.message || "Snapshot failed");
     } finally {
       setRunning(false);
+      onRunningChange?.(false);
     }
   };
 
