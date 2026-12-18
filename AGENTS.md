@@ -2,14 +2,15 @@
 
 ## Build & Publishing Invariant
 
-For every successful production or release build of this project, you **MUST** publish the resulting executable to the destination directory:
+Whenever application code changes (Rust backend or React frontend) are completed and verified with tests, you **MUST** compile a release build and publish the resulting versioned executable to the destination directory (unless the user explicitly asks to skip building/publishing):
 `C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager`
 
 ### Requirements
-1. **Automated Publishing:** Run the build and publish workflow via:
+1. **Automated Publishing:** Run the build and publish workflow (which bumps the version across manifests, compiles the standalone `.exe`, and publishes it) via:
    ```bash
    npm run build
    ```
+   *(On Windows PowerShell 5.1, invoke `npm.cmd run build`.)*
    or
    ```bash
    node scripts/publish.mjs
@@ -27,4 +28,4 @@ For every successful production or release build of this project, you **MUST** p
 
 ## Git Repository Synchronization
 
-Anytime code or file changes are made, tested, and finalized, they **MUST** be committed and pushed to the remote GitHub repository (`https://github.com/cmlohff/lightroom-catalog-manager.git`) to keep the remote branch continuously in sync.
+Anytime code or file changes are made, tested, built/published (for app code changes), and finalized, all changes—including the synchronized version bump manifests—**MUST** be committed and pushed to the remote GitHub repository (`https://github.com/cmlohff/lightroom-catalog-manager.git`) to keep the remote branch continuously in sync.
