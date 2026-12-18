@@ -10,8 +10,9 @@ pub async fn scan_catalogs(custom_root: Option<String>) -> Result<Vec<CatalogInf
     let root_str = custom_root.unwrap_or(settings.scan_root);
     let root = PathBuf::from(normalize_windows_path(&root_str));
     let nas_root = PathBuf::from(normalize_windows_path(&settings.nas_target_path));
+    let machine_id = settings.machine_id;
 
-    tokio::task::spawn_blocking(move || scan_catalogs_in_root(&root, &nas_root))
+    tokio::task::spawn_blocking(move || scan_catalogs_in_root(&root, &nas_root, &machine_id))
         .await
         .map_err(|e| e.to_string())?
 }

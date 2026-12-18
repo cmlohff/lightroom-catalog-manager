@@ -1,5 +1,6 @@
 use crate::commands::catalog_commands::normalize_windows_path;
 use crate::core::archiver::execute_snapshot;
+use crate::core::checkout::ensure_not_checked_out_elsewhere;
 use crate::core::config::load_settings;
 use crate::core::restorer::execute_restore;
 use crate::core::retention::{
@@ -14,6 +15,67 @@ use std::fs;
 use std::path::Path;
 use tauri::ipc::Channel;
 
+/// Resolves the catalog stem from either an explicit `catalog_name` or a single `.lrcat` file
+/// in `catalog_dir`, so checkout lease guardrails apply reliably before snapshot or restore.
+pub fn resolve_catalog_stem_for_guard(
+    catalog_dir: &str,
+    catalog_name: Option<&str>,
+) -> Option<String> {
+    if let Some(raw) = catalog_name.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(raw.strip_suffix(".lrcat").unwrap_or(raw).to_string());
+    }
+    let dir = Path::new(catalog_dir);
+    let mut stems = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(ext) = p.extension() {
+                    if ext.eq_ignore_ascii_case("lrcat") {
+                        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                            stems.push(stem.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if stems.len() == 1 {
+        stems.into_iter().next()
+    } else {
+        None
+    }
+}
+
+/// Core snapshot orchestration with checkout-lease guardrail (also directly testable without Tauri IPC).
+pub fn execute_guarded_snapshot<F>(
+    request: &SnapshotRequest,
+    nas_target: &str,
+    compression_level: i32,
+    machine_id: &str,
+    enforce_process_check: bool,
+    progress_callback: F,
+) -> Result<SnapshotReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    if let Some(stem) =
+        resolve_catalog_stem_for_guard(&request.catalog_dir, request.catalog_name.as_deref())
+    {
+        ensure_not_checked_out_elsewhere(Path::new(nas_target), &stem, machine_id)?;
+    }
+
+    execute_snapshot(
+        &request.catalog_dir,
+        request.catalog_name.as_deref(),
+        request.replicate_to_nas,
+        nas_target,
+        compression_level,
+        enforce_process_check,
+        progress_callback,
+    )
+}
+
 #[tauri::command]
 pub async fn create_snapshot(
     request: SnapshotRequest,
@@ -22,17 +84,18 @@ pub async fn create_snapshot(
     let settings = load_settings();
     let raw_nas_target = request
         .custom_nas_path
+        .clone()
         .unwrap_or(settings.nas_target_path);
     let nas_target = normalize_windows_path(&raw_nas_target);
     let level = settings.zstd_compression_level;
+    let machine_id = settings.machine_id;
 
     tokio::task::spawn_blocking(move || {
-        let report = execute_snapshot(
-            &request.catalog_dir,
-            request.catalog_name.as_deref(),
-            request.replicate_to_nas,
+        let report = execute_guarded_snapshot(
+            &request,
             &nas_target,
             level,
+            &machine_id,
             true, // enforce_process_check
             |ev| {
                 let _ = on_progress.send(ev);
@@ -80,7 +143,17 @@ pub async fn restore_snapshot(
     request: RestoreRequest,
     on_progress: Channel<ProgressEvent>,
 ) -> Result<RestoreReport, String> {
+    let settings = load_settings();
+    let nas_target = normalize_windows_path(&settings.nas_target_path);
+    let machine_id = settings.machine_id;
+
     tokio::task::spawn_blocking(move || {
+        if let Some(stem) =
+            resolve_catalog_stem_for_guard(&request.catalog_dir, request.catalog_name.as_deref())
+        {
+            ensure_not_checked_out_elsewhere(Path::new(&nas_target), &stem, &machine_id)?;
+        }
+
         let res = execute_restore(
             &request.backup_file_path,
             &request.catalog_dir,

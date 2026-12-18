@@ -472,9 +472,5 @@ fn rollback_quarantined_paths(quarantined_pairs: &[(PathBuf, PathBuf)], staging_
 }
 
 fn uuid_v4() -> String {
-    use std::time::SystemTime;
-    let d = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default();
-    format!("{:x}{:x}", d.as_secs(), d.subsec_nanos())
+    uuid::Uuid::new_v4().to_string()
 }

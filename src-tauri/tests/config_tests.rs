@@ -20,6 +20,8 @@ fn test_settings_serialization_roundtrip() {
         zstd_compression_level: 9,
         auto_prune_after_snapshot: false,
         dark_mode: false,
+        machine_id: "test-machine-id-123".to_string(),
+        machine_name: "Studio-Workstation".to_string(),
     };
 
     let serialized = serde_json::to_string_pretty(&original).unwrap();

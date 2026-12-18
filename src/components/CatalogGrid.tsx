@@ -7,10 +7,15 @@ interface CatalogGridProps {
   catalogs: CatalogInfo[];
   scanning: boolean;
   lightroomRunning: boolean;
+  nasReachable: boolean;
   scanRoot: string;
   onSnapshot: (catalog: CatalogInfo) => void;
   onRestore: (catalog: CatalogInfo) => void;
   onViewBackups: (catalog: CatalogInfo) => void;
+  onCheckout: (catalog: CatalogInfo) => void;
+  onCheckin: (catalog: CatalogInfo) => void;
+  onPullCheckin: (catalog: CatalogInfo) => void;
+  onForceRelease: (catalog: CatalogInfo) => void;
   onOpenSettings: () => void;
 }
 
@@ -18,10 +23,15 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
   catalogs,
   scanning,
   lightroomRunning,
+  nasReachable,
   scanRoot,
   onSnapshot,
   onRestore,
   onViewBackups,
+  onCheckout,
+  onCheckin,
+  onPullCheckin,
+  onForceRelease,
   onOpenSettings,
 }) => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -121,9 +131,14 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
               key={catalog.lrcat_file_path}
               catalog={catalog}
               disabled={lightroomRunning}
+              nasReachable={nasReachable}
               onSnapshot={onSnapshot}
               onRestore={onRestore}
               onViewBackups={onViewBackups}
+              onCheckout={onCheckout}
+              onCheckin={onCheckin}
+              onPullCheckin={onPullCheckin}
+              onForceRelease={onForceRelease}
             />
           ))}
         </div>

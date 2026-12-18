@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use crate::models::AppSettings;
+use crate::models::{default_machine_name, AppSettings};
 
 pub fn get_config_path() -> PathBuf {
     if let Ok(appdata) = std::env::var("APPDATA") {
@@ -16,7 +16,19 @@ pub fn load_settings() -> AppSettings {
     let path = get_config_path();
     if path.exists() {
         if let Ok(content) = fs::read_to_string(&path) {
-            if let Ok(settings) = serde_json::from_str::<AppSettings>(&content) {
+            if let Ok(mut settings) = serde_json::from_str::<AppSettings>(&content) {
+                let mut mutated = false;
+                if settings.machine_id.trim().is_empty() {
+                    settings.machine_id = uuid::Uuid::new_v4().to_string();
+                    mutated = true;
+                }
+                if settings.machine_name.trim().is_empty() {
+                    settings.machine_name = default_machine_name();
+                    mutated = true;
+                }
+                if mutated {
+                    let _ = save_settings(&settings);
+                }
                 return settings;
             }
         }

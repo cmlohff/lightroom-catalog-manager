@@ -4,6 +4,7 @@ pub mod models;
 
 use commands::backup_commands::*;
 use commands::catalog_commands::*;
+use commands::checkout_commands::*;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,6 +21,12 @@ pub fn run() {
             prune_backups,
             get_quarantined_files,
             delete_quarantine,
+            prepare_travel_bundle,
+            checkout_catalog,
+            check_checkin_conflicts,
+            checkin_catalog,
+            pull_checkin,
+            force_release_lease,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,16 +1,25 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import {
   AppSettings,
+  BackupFileMeta,
   CatalogInfo,
+  CheckinConflictReport,
+  CheckinReport,
+  CheckinRequest,
+  CheckoutReport,
+  CheckoutRequest,
   EnvironmentStatus,
+  PrepareTravelBundleReport,
+  PrepareTravelBundleRequest,
   ProgressEvent,
   PruneReport,
+  PullCheckinReport,
+  PullCheckinRequest,
   RestoreReport,
   RestoreRequest,
   RetentionReport,
   SnapshotReport,
   SnapshotRequest,
-  BackupFileMeta,
 } from "../types";
 
 export const api = {
@@ -42,6 +51,18 @@ export const api = {
     });
   },
 
+  prepareTravelBundle: async (
+    request: PrepareTravelBundleRequest,
+    onProgress: (event: ProgressEvent) => void
+  ): Promise<PrepareTravelBundleReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onProgress;
+    return await invoke("prepare_travel_bundle", {
+      request,
+      onProgress: channel,
+    });
+  },
+
   restoreSnapshot: async (
     request: RestoreRequest,
     onProgress: (event: ProgressEvent) => void
@@ -52,6 +73,50 @@ export const api = {
       request,
       onProgress: channel,
     });
+  },
+
+  checkoutCatalog: async (
+    request: CheckoutRequest,
+    onProgress: (event: ProgressEvent) => void
+  ): Promise<CheckoutReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onProgress;
+    return await invoke("checkout_catalog", {
+      request,
+      onProgress: channel,
+    });
+  },
+
+  checkCheckinConflicts: async (catalogName: string): Promise<CheckinConflictReport> => {
+    return await invoke("check_checkin_conflicts", { catalogName });
+  },
+
+  checkinCatalog: async (
+    request: CheckinRequest,
+    onProgress: (event: ProgressEvent) => void
+  ): Promise<CheckinReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onProgress;
+    return await invoke("checkin_catalog", {
+      request,
+      onProgress: channel,
+    });
+  },
+
+  pullCheckin: async (
+    request: PullCheckinRequest,
+    onProgress: (event: ProgressEvent) => void
+  ): Promise<PullCheckinReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onProgress;
+    return await invoke("pull_checkin", {
+      request,
+      onProgress: channel,
+    });
+  },
+
+  forceReleaseLease: async (catalogName: string): Promise<void> => {
+    return await invoke("force_release_lease", { catalogName });
   },
 
   getCatalogBackups: async (

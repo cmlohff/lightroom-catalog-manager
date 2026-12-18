@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+pub fn default_machine_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Windows PC".to_string())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub scan_root: String,
@@ -8,6 +16,10 @@ pub struct AppSettings {
     pub zstd_compression_level: i32,
     pub auto_prune_after_snapshot: bool,
     pub dark_mode: bool,
+    #[serde(default)]
+    pub machine_id: String,
+    #[serde(default)]
+    pub machine_name: String,
 }
 
 impl Default for AppSettings {
@@ -19,7 +31,59 @@ impl Default for AppSettings {
             zstd_compression_level: 3,
             auto_prune_after_snapshot: true,
             dark_mode: true,
+            machine_id: uuid::Uuid::new_v4().to_string(),
+            machine_name: default_machine_name(),
         }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CheckoutLease {
+    pub schema_version: u32,
+    pub lease_id: String,
+    pub catalog_name: String,
+    pub checked_out_by_id: String,
+    pub checked_out_by_name: String,
+    pub checked_out_at: String,
+    pub base_backup_filename: String,
+    pub base_backup_blake3: String,
+    pub smart_previews_filename: Option<String>,
+    pub smart_previews_blake3: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LastCheckin {
+    pub schema_version: u32,
+    pub checked_in_by_id: String,
+    pub checked_in_by_name: String,
+    pub checked_in_at: String,
+    pub checkin_backup_filename: String,
+    pub checkin_backup_blake3: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct LocalSyncState {
+    #[serde(default)]
+    pub last_synced_backup_blake3: Option<String>,
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub active_lease: Option<CheckoutLease>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "state")]
+pub enum CheckoutStatus {
+    Available,
+    CheckedOutHere { lease: CheckoutLease },
+    CheckedOutElsewhere { lease: CheckoutLease },
+    CheckinPendingPull { checkin: LastCheckin },
+}
+
+impl Default for CheckoutStatus {
+    fn default() -> Self {
+        Self::Available
     }
 }
 
@@ -40,12 +104,17 @@ pub struct CatalogInfo {
     pub lrcat_size_bytes: u64,
     pub lrcat_data_size_bytes: u64,
     pub preview_size_bytes: u64,
+    pub smart_previews_size_bytes: u64,
+    pub nas_smart_previews_available: bool,
+    pub nas_smart_previews_size_bytes: u64,
     pub has_local_presets: bool,
     pub is_locked: bool,
     pub local_backup_count: usize,
     pub nas_backup_count: usize,
     pub quarantined_files_exist: bool,
     pub last_modified: String,
+    pub checkout_status: CheckoutStatus,
+    pub is_nas_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,4 +194,84 @@ pub struct ProgressEvent {
     pub total_bytes: u64,
     pub rate_mb_s: f32,
     pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrepareTravelBundleRequest {
+    pub catalog_dir: String,
+    #[serde(default)]
+    pub catalog_name: Option<String>,
+    pub include_smart_previews: bool,
+    pub custom_nas_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartPreviewsBundleReport {
+    pub filename: String,
+    pub path: String,
+    pub compressed_bytes: u64,
+    pub blake3_hash: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrepareTravelBundleReport {
+    pub snapshot: SnapshotReport,
+    pub smart_previews_bundled: bool,
+    pub smart_previews: Option<SmartPreviewsBundleReport>,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckoutRequest {
+    pub catalog_name: String,
+    #[serde(default)]
+    pub local_catalog_dir: Option<String>,
+    pub include_smart_previews: bool,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckoutReport {
+    pub catalog_name: String,
+    pub local_catalog_dir: String,
+    pub lease: CheckoutLease,
+    pub restore_report: RestoreReport,
+    pub smart_previews_extracted: bool,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckinConflictReport {
+    pub has_conflict: bool,
+    pub base_backup_filename: String,
+    pub newer_nas_backups: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckinRequest {
+    pub catalog_dir: String,
+    pub catalog_name: String,
+    #[serde(default)]
+    pub force_overwrite: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckinReport {
+    pub catalog_name: String,
+    pub snapshot_report: SnapshotReport,
+    pub last_checkin: LastCheckin,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullCheckinRequest {
+    pub catalog_dir: String,
+    pub catalog_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PullCheckinReport {
+    pub catalog_name: String,
+    pub restore_report: RestoreReport,
+    pub last_checkin: LastCheckin,
 }

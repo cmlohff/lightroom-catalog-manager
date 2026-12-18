@@ -5,6 +5,10 @@ import { SnapshotModal } from "./components/SnapshotModal";
 import { RestoreModal } from "./components/RestoreModal";
 import { BackupsDrawer } from "./components/BackupsDrawer";
 import { SettingsModal } from "./components/SettingsModal";
+import { CheckoutModal } from "./components/CheckoutModal";
+import { CheckinModal } from "./components/CheckinModal";
+import { PullCheckinModal } from "./components/PullCheckinModal";
+import { ForceReleaseModal } from "./components/ForceReleaseModal";
 import { AppSettings, CatalogInfo, EnvironmentStatus } from "./types";
 import { api } from "./services/ipc";
 
@@ -20,6 +24,10 @@ export function App() {
   const [restoreCatalog, setRestoreCatalog] = useState<CatalogInfo | null>(null);
   const [restoreInitialBackupPath, setRestoreInitialBackupPath] = useState<string | null>(null);
   const [backupsCatalog, setBackupsCatalog] = useState<CatalogInfo | null>(null);
+  const [checkoutCatalog, setCheckoutCatalog] = useState<CatalogInfo | null>(null);
+  const [checkinCatalog, setCheckinCatalog] = useState<CatalogInfo | null>(null);
+  const [pullCheckinCatalog, setPullCheckinCatalog] = useState<CatalogInfo | null>(null);
+  const [forceReleaseCatalog, setForceReleaseCatalog] = useState<CatalogInfo | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [operationRunning, setOperationRunning] = useState(false);
   const envCheckInFlightRef = useRef(false);
@@ -58,6 +66,10 @@ export function App() {
         setRestoreCatalog(null);
         setRestoreInitialBackupPath(null);
         setBackupsCatalog(null);
+        setCheckoutCatalog(null);
+        setCheckinCatalog(null);
+        setPullCheckinCatalog(null);
+        setForceReleaseCatalog(null);
         setIsSettingsOpen(false);
       } else if ((e.ctrlKey && e.key.toLowerCase() === "r") || e.key === "F5") {
         e.preventDefault();
@@ -213,6 +225,7 @@ export function App() {
           catalogs={catalogs}
           scanning={scanning}
           lightroomRunning={env?.lightroom_running || false}
+          nasReachable={env?.nas_reachable || false}
           scanRoot={settings?.scan_root || "C:\\Lightroom Catalogs"}
           onSnapshot={(cat) => setSnapshotCatalog(cat)}
           onRestore={(cat) => {
@@ -220,6 +233,10 @@ export function App() {
             setRestoreCatalog(cat);
           }}
           onViewBackups={(cat) => setBackupsCatalog(cat)}
+          onCheckout={(cat) => setCheckoutCatalog(cat)}
+          onCheckin={(cat) => setCheckinCatalog(cat)}
+          onPullCheckin={(cat) => setPullCheckinCatalog(cat)}
+          onForceRelease={(cat) => setForceReleaseCatalog(cat)}
           onOpenSettings={() => setIsSettingsOpen(true)}
         />
       </main>
@@ -281,6 +298,59 @@ export function App() {
           settings={settings}
           onClose={() => setIsSettingsOpen(false)}
           onSave={handleSettingsSaved}
+        />
+      )}
+
+      {/* Checkout Modal */}
+      {checkoutCatalog && (
+        <CheckoutModal
+          catalog={checkoutCatalog}
+          onRunningChange={setOperationRunning}
+          onClose={() => {
+            if (!operationRunning) setCheckoutCatalog(null);
+          }}
+          onSuccess={() => {
+            handleRefresh();
+          }}
+        />
+      )}
+
+      {/* Checkin Modal */}
+      {checkinCatalog && (
+        <CheckinModal
+          catalog={checkinCatalog}
+          onRunningChange={setOperationRunning}
+          onClose={() => {
+            if (!operationRunning) setCheckinCatalog(null);
+          }}
+          onSuccess={() => {
+            handleRefresh();
+          }}
+        />
+      )}
+
+      {/* Pull Check-In Modal */}
+      {pullCheckinCatalog && (
+        <PullCheckinModal
+          catalog={pullCheckinCatalog}
+          onRunningChange={setOperationRunning}
+          onClose={() => {
+            if (!operationRunning) setPullCheckinCatalog(null);
+          }}
+          onSuccess={() => {
+            handleRefresh();
+          }}
+        />
+      )}
+
+      {/* Force Release Lease Modal */}
+      {forceReleaseCatalog && (
+        <ForceReleaseModal
+          catalog={forceReleaseCatalog}
+          onClose={() => setForceReleaseCatalog(null)}
+          onSuccess={() => {
+            handleRefresh();
+          }}
         />
       )}
     </div>

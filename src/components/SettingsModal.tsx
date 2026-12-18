@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Settings, Folder, Server, Sliders, Save, RotateCcw } from "lucide-react";
+import { X, Settings, Folder, Server, Sliders, Save, RotateCcw, Monitor } from "lucide-react";
 import { AppSettings } from "../types";
 import { api } from "../services/ipc";
 
@@ -40,6 +40,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       zstd_compression_level: 3,
       auto_prune_after_snapshot: true,
       dark_mode: true,
+      machine_id: initialSettings.machine_id,
+      machine_name: initialSettings.machine_name,
     });
   };
 
@@ -72,6 +74,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {error}
             </div>
           )}
+
+          {/* Machine Identity */}
+          <div className="space-y-1.5">
+            <label className="font-semibold text-gray-300 flex items-center gap-1.5">
+              <Monitor className="w-3.5 h-3.5 text-brand-blue" />
+              Machine Name (Multi-PC Check-Out Identity)
+            </label>
+            <input
+              type="text"
+              value={settings.machine_name}
+              onChange={(e) => setSettings({ ...settings, machine_name: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-white focus:outline-none focus:border-brand-blue"
+              placeholder="e.g. Studio-Desktop or Travel-Laptop"
+            />
+            <p className="text-[11px] text-gray-500 font-mono">
+              Machine ID: {settings.machine_id}
+            </p>
+          </div>
 
           {/* Local Scan Root */}
           <div className="space-y-1.5">
