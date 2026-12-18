@@ -15,6 +15,8 @@ import {
   PruneReport,
   PullCheckinReport,
   PullCheckinRequest,
+  PushBackupToNasRequest,
+  ReplicationReport,
   RestoreReport,
   RestoreRequest,
   RetentionReport,
@@ -37,6 +39,34 @@ export const api = {
 
   updateSettings: async (settings: AppSettings): Promise<void> => {
     return await invoke("update_settings", { settings });
+  },
+
+  cancelOperation: async (operationId: string): Promise<boolean> => {
+    return await invoke("cancel_operation", { operationId });
+  },
+
+  getLogsDir: async (): Promise<string> => {
+    return await invoke("get_logs_dir");
+  },
+
+  openLogsFolder: async (): Promise<void> => {
+    return await invoke("open_logs_folder");
+  },
+
+  getRecentLogs: async (maxLines = 150): Promise<string[]> => {
+    return await invoke("get_recent_logs", { maxLines });
+  },
+
+  pushBackupToNas: async (
+    request: PushBackupToNasRequest,
+    onProgress: (event: ProgressEvent) => void
+  ): Promise<ReplicationReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onProgress;
+    return await invoke("push_backup_to_nas", {
+      request,
+      onProgress: channel,
+    });
   },
 
   createSnapshot: async (

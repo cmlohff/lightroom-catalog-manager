@@ -535,6 +535,7 @@ fn test_create_snapshot_guardrail_blocks_checked_out_elsewhere() {
 
     // Desktop attempts a guarded snapshot -> MUST be refused with lease holder name
     let req = SnapshotRequest {
+        operation_id: None,
         catalog_dir: desktop_cat.to_string_lossy().to_string(),
         catalog_name: Some("Guarded".to_string()),
         replicate_to_nas: true,
@@ -559,6 +560,7 @@ fn test_create_snapshot_guardrail_blocks_checked_out_elsewhere() {
 
     // Meanwhile, the lease owner (laptop-id) CAN still create a Travel Snapshot
     let laptop_req = SnapshotRequest {
+        operation_id: None,
         catalog_dir: laptop_cat.to_string_lossy().to_string(),
         catalog_name: Some("Guarded".to_string()),
         replicate_to_nas: false,

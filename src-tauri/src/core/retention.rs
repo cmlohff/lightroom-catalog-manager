@@ -59,6 +59,7 @@ pub fn evaluate_directory_retention(
                                 created_at: dt.format("%Y-%m-%d %H:%M:%S").to_string(),
                                 size_bytes,
                                 is_nas,
+                                on_nas: is_nas,
                                 blake3_available: sidecar_exists,
                             },
                         ));
@@ -107,6 +108,7 @@ pub fn prune_backup_files(file_paths: &[String]) -> Result<PruneReport, String> 
                     deleted.push(path_str.clone());
                 }
                 Err(e) => {
+                    tracing::warn!(path = %path_str, error = %e, "Failed to delete backup archive during prune");
                     warnings.push(format!("Failed to delete '{}': {}", path_str, e));
                 }
             }
@@ -119,6 +121,11 @@ pub fn prune_backup_files(file_paths: &[String]) -> Result<PruneReport, String> 
                         freed += sidecar_size;
                     }
                     Err(e) => {
+                        tracing::warn!(
+                            path = %sidecar_path.display(),
+                            error = %e,
+                            "Failed to delete BLAKE3 sidecar during prune"
+                        );
                         warnings.push(format!(
                             "Failed to delete sidecar '{}': {}",
                             sidecar_path.display(),
@@ -128,6 +135,15 @@ pub fn prune_backup_files(file_paths: &[String]) -> Result<PruneReport, String> 
                 }
             }
         }
+    }
+
+    if !deleted.is_empty() || !warnings.is_empty() {
+        tracing::info!(
+            deleted_count = deleted.len(),
+            bytes_freed = freed,
+            warning_count = warnings.len(),
+            "Backup prune completed"
+        );
     }
 
     Ok(PruneReport {

@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Archive,
+  Ban,
   CheckCircle2,
   Clock,
   X,
@@ -42,11 +43,14 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
   const [customPath, setCustomPath] = useState("");
   const [useCustomLocation, setUseCustomLocation] = useState(false);
   const [running, setRunning] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<SnapshotReport | null>(null);
   const [spReport, setSpReport] = useState<SmartPreviewsBundleReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
+  const operationIdRef = useRef<string | null>(null);
 
   const handleCopyHash = (hash: string) => {
     navigator.clipboard.writeText(hash);
@@ -60,7 +64,12 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
     catalog.smart_previews_size_bytes > 0 && nasReachable && replicateToNas;
 
   const handleStartSnapshot = async () => {
+    const opId = crypto.randomUUID();
+    operationIdRef.current = opId;
     setRunning(true);
+    setCancelling(false);
+    setCancelled(false);
+    setProgress(null);
     onRunningChange?.(true);
     setError(null);
     setReport(null);
@@ -71,6 +80,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
       if (canBundleSmartPreviews && bundleSmartPreviews) {
         const travelResult = await api.prepareTravelBundle(
           {
+            operation_id: opId,
             catalog_dir: catalog.catalog_dir,
             catalog_name: catalog.catalog_name,
             include_smart_previews: true,
@@ -88,6 +98,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
       } else {
         const result = await api.createSnapshot(
           {
+            operation_id: opId,
             catalog_dir: catalog.catalog_dir,
             catalog_name: catalog.catalog_name,
             replicate_to_nas: (nasReachable && replicateToNas) || hasCustomTarget,
@@ -101,10 +112,27 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
       }
       onSuccess();
     } catch (err: any) {
-      setError(typeof err === "string" ? err : err.message || "Snapshot failed");
+      const msg = typeof err === "string" ? err : err?.message || "Snapshot failed";
+      if (msg === "OPERATION_CANCELLED") {
+        setCancelled(true);
+      } else {
+        setError(msg);
+      }
     } finally {
+      operationIdRef.current = null;
       setRunning(false);
+      setCancelling(false);
       onRunningChange?.(false);
+    }
+  };
+
+  const handleCancelOperation = async () => {
+    if (!operationIdRef.current || cancelling) return;
+    setCancelling(true);
+    try {
+      await api.cancelOperation(operationIdRef.current);
+    } catch (e) {
+      console.error("Failed to cancel snapshot:", e);
     }
   };
 
@@ -126,6 +154,9 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
         return 3;
       case "LocalComplete":
       case "ReplicatingToNAS":
+      case "VerifyingNAS":
+      case "BundlingSmartPreviews":
+      case "VerifyingSmartPreviews":
         return 4;
       case "Complete":
         return 5;
@@ -162,7 +193,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
         {/* Body */}
         <div className="p-6 space-y-5">
-          {!report && !error && (
+          {!report && !error && !cancelled && (
             <>
               {/* Pre-flight Info */}
               <div className="space-y-3">
@@ -310,33 +341,51 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
               {running && (
                 <div className="space-y-4 pt-2">
                   <div className="space-y-2">
-                    <div className="flex justify-between text-xs text-gray-300">
-                      <span className="font-medium text-brand-blue flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 animate-spin" />
-                        {progress?.message || "Preparing snapshot..."}
+                    <div className="flex justify-between items-center text-xs text-gray-300 gap-2">
+                      <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
+                        <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                        <span className="truncate">
+                          {cancelling
+                            ? "Cancelling and cleaning up temporary files..."
+                            : progress?.message || "Preparing snapshot..."}
+                        </span>
                       </span>
-                      {progress?.rate_mb_s ? (
-                        <span className="font-mono text-gray-400">{progress.rate_mb_s.toFixed(1)} MB/s</span>
-                      ) : null}
+                      <div className="flex items-center gap-2 font-mono text-[11px] text-gray-400 flex-shrink-0">
+                        {progress && progress.total_bytes > 0 && (
+                          <span>
+                            {Math.min(
+                              100,
+                              Math.round((progress.bytes_processed / progress.total_bytes) * 100)
+                            )}
+                            % ({formatBytes(progress.bytes_processed)} /{" "}
+                            {formatBytes(progress.total_bytes)})
+                          </span>
+                        )}
+                        {progress && progress.rate_mb_s > 0.05 && (
+                          <span className="text-brand-emerald">
+                            {progress.rate_mb_s.toFixed(1)} MB/s
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="w-full h-2 rounded-full bg-surface-dark border border-surface-border overflow-hidden">
-                      <div
-                        className="h-full bg-brand-emerald transition-all duration-300"
-                        style={{
-                          width: `${
-                            currentPhaseIdx >= 5
-                              ? 100
-                              : currentPhaseIdx === 4
-                              ? 80
-                              : currentPhaseIdx === 3
-                              ? 60
-                              : currentPhaseIdx === 2
-                              ? 35
-                              : 15
-                          }%`,
-                        }}
-                      />
+                      {progress && progress.total_bytes > 0 ? (
+                        <div
+                          className="h-full bg-brand-emerald transition-all duration-150 ease-out"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.max(
+                                2,
+                                Math.round((progress.bytes_processed / progress.total_bytes) * 100)
+                              )
+                            )}%`,
+                          }}
+                        />
+                      ) : (
+                        <div className="h-full bg-brand-emerald/75 animate-pulse w-full" />
+                      )}
                     </div>
                   </div>
 
@@ -444,6 +493,22 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
             </div>
           )}
 
+          {/* Cancelled Neutral Banner */}
+          {cancelled && (
+            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-gray-200 flex items-start space-x-3">
+              <Ban className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-semibold text-sm text-white">
+                  Cancelled — temporary files cleaned up
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  The snapshot was stopped safely. Your live Lightroom catalog and existing backups
+                  were not modified.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Error Message */}
           {error && (
             <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-white space-y-2">
@@ -458,29 +523,37 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
 
         {/* Footer */}
         <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end space-x-3">
-          {report || error ? (
+          {report || error || cancelled ? (
             <button
               onClick={onClose}
               className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
             >
               Done
             </button>
+          ) : running ? (
+            <button
+              onClick={handleCancelOperation}
+              disabled={cancelling}
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-gray-200 hover:text-white text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5"
+            >
+              <Ban className="w-3.5 h-3.5 text-brand-alert" />
+              {cancelling ? "Cancelling..." : "Cancel"}
+            </button>
           ) : (
             <>
               <button
                 onClick={onClose}
-                disabled={running}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors disabled:opacity-50"
+                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleStartSnapshot}
-                disabled={running || (useCustomLocation && !customPath.trim())}
+                disabled={useCustomLocation && !customPath.trim()}
                 className="px-5 py-2 rounded-lg bg-brand-emerald hover:bg-brand-emerald/90 text-black text-xs font-semibold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
               >
-                {running ? <Clock className="w-3.5 h-3.5 animate-spin" /> : <Archive className="w-3.5 h-3.5" />}
-                {running ? "Creating..." : "Start Snapshot"}
+                <Archive className="w-3.5 h-3.5" />
+                Start Snapshot
               </button>
             </>
           )}

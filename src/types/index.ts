@@ -60,6 +60,7 @@ export interface CatalogInfo {
   is_locked: boolean;
   local_backup_count: number;
   nas_backup_count: number;
+  pending_nas_push_count: number;
   quarantined_files_exist: boolean;
   last_modified: string;
   checkout_status: CheckoutStatus;
@@ -67,6 +68,7 @@ export interface CatalogInfo {
 }
 
 export interface SnapshotRequest {
+  operation_id?: string;
   catalog_dir: string;
   catalog_name?: string;
   replicate_to_nas: boolean;
@@ -87,6 +89,7 @@ export interface SnapshotReport {
 }
 
 export interface RestoreRequest {
+  operation_id?: string;
   backup_file_path: string;
   catalog_dir: string;
   catalog_name?: string;
@@ -110,7 +113,24 @@ export interface BackupFileMeta {
   created_at: string;
   size_bytes: number;
   is_nas: boolean;
+  on_nas: boolean;
   blake3_available: boolean;
+}
+
+export interface PushBackupToNasRequest {
+  operation_id?: string;
+  catalog_dir: string;
+  catalog_name: string;
+  local_backup_path: string;
+}
+
+export interface ReplicationReport {
+  local_archive_path: string;
+  nas_archive_path: string;
+  blake3_hash: string;
+  bytes_copied: number;
+  already_synced: boolean;
+  duration_seconds: number;
 }
 
 export interface RetentionReport {
@@ -135,6 +155,7 @@ export interface ProgressEvent {
 }
 
 export interface PrepareTravelBundleRequest {
+  operation_id?: string;
   catalog_dir: string;
   catalog_name?: string;
   include_smart_previews: boolean;
@@ -156,6 +177,7 @@ export interface PrepareTravelBundleReport {
 }
 
 export interface CheckoutRequest {
+  operation_id?: string;
   catalog_name: string;
   local_catalog_dir?: string;
   include_smart_previews: boolean;
@@ -178,6 +200,7 @@ export interface CheckinConflictReport {
 }
 
 export interface CheckinRequest {
+  operation_id?: string;
   catalog_dir: string;
   catalog_name: string;
   force_overwrite: boolean;
@@ -190,6 +213,7 @@ export interface CheckinReport {
 }
 
 export interface PullCheckinRequest {
+  operation_id?: string;
   catalog_dir: string;
   catalog_name: string;
 }

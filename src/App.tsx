@@ -281,7 +281,11 @@ export function App() {
         <BackupsDrawer
           catalog={backupsCatalog}
           retentionLimit={settings?.retention_count || 3}
-          onClose={() => setBackupsCatalog(null)}
+          nasReachable={env?.nas_reachable || false}
+          onRunningChange={setOperationRunning}
+          onClose={() => {
+            if (!operationRunning) setBackupsCatalog(null);
+          }}
           onRestoreFromBackup={(backupPath) => {
             setRestoreInitialBackupPath(backupPath);
             setRestoreCatalog(backupsCatalog);

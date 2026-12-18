@@ -1,5 +1,19 @@
 import React, { useState } from "react";
-import { X, Settings, Folder, Server, Sliders, Save, RotateCcw, Monitor } from "lucide-react";
+import {
+  X,
+  Settings,
+  Folder,
+  Server,
+  Sliders,
+  Save,
+  RotateCcw,
+  Monitor,
+  FileText,
+  FolderOpen,
+  ChevronDown,
+  ChevronRight,
+  RefreshCw,
+} from "lucide-react";
 import { AppSettings } from "../types";
 import { api } from "../services/ipc";
 
@@ -17,6 +31,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showLogs, setShowLogs] = useState(false);
+  const [recentLogs, setRecentLogs] = useState<string[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
+  const handleOpenLogsFolder = async () => {
+    try {
+      await api.openLogsFolder();
+    } catch (err: any) {
+      setError(typeof err === "string" ? err : err?.message || "Failed to open logs folder");
+    }
+  };
+
+  const loadRecentLogs = async () => {
+    setLoadingLogs(true);
+    try {
+      const lines = await api.getRecentLogs(120);
+      setRecentLogs(lines);
+    } catch (err: any) {
+      setError(typeof err === "string" ? err : err?.message || "Failed to read logs");
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
+  const handleToggleLogs = () => {
+    const next = !showLogs;
+    setShowLogs(next);
+    if (next) {
+      loadRecentLogs();
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -68,7 +113,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-6 space-y-5 text-xs">
+        <div className="p-6 space-y-5 text-xs max-h-[75vh] overflow-y-auto">
           {error && (
             <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-brand-alert">
               {error}
@@ -233,6 +278,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 When enabled, local and NAS backups exceeding your retention limit ({settings.retention_count}) will be automatically cleaned up.
               </p>
             </div>
+          </div>
+
+          {/* Diagnostics & Rotating Logs */}
+          <div className="p-3 rounded-lg bg-surface-dark border border-surface-border space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-gray-200 font-semibold">
+                <FileText className="w-3.5 h-3.5 text-brand-blue" />
+                <span>Diagnostics &amp; Rotating Logs</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleLogs}
+                  className="px-2.5 py-1 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 hover:text-white text-[11px] font-medium flex items-center gap-1 transition-colors"
+                >
+                  {showLogs ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                  Recent Logs
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenLogsFolder}
+                  className="px-2.5 py-1 rounded-lg bg-brand-blue/15 hover:bg-brand-blue/25 border border-brand-blue/30 text-brand-blue text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  Open Logs Folder
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-gray-400">
+              Daily rotating logs are stored in{" "}
+              <code className="font-mono text-gray-300">%APPDATA%\LightroomCatalogManager\logs</code>{" "}
+              (last 14 days retained).
+            </p>
+
+            {showLogs && (
+              <div className="space-y-1.5 pt-1 border-t border-surface-border/60">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] uppercase tracking-wider text-gray-400">
+                    Latest Entries ({recentLogs.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={loadRecentLogs}
+                    disabled={loadingLogs}
+                    className="text-[11px] text-gray-400 hover:text-white flex items-center gap-1"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${loadingLogs ? "animate-spin" : ""}`} />
+                    Refresh
+                  </button>
+                </div>
+                <pre className="p-2.5 rounded-lg bg-black/50 border border-surface-border text-[10px] font-mono text-gray-300 max-h-40 overflow-y-auto whitespace-pre-wrap break-all">
+                  {loadingLogs
+                    ? "Loading logs..."
+                    : recentLogs.length > 0
+                    ? recentLogs.join("\n")
+                    : "No log entries yet."}
+                </pre>
+              </div>
+            )}
           </div>
         </div>
 

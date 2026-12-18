@@ -5,17 +5,30 @@ pub mod models;
 use commands::backup_commands::*;
 use commands::catalog_commands::*;
 use commands::checkout_commands::*;
+use core::progress::OperationRegistry;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _log_guard = core::logging::init_logging();
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        "Starting Lightroom Catalog Manager"
+    );
+
     tauri::Builder::default()
+        .manage(OperationRegistry::default())
         .invoke_handler(tauri::generate_handler![
             scan_catalogs,
             check_environment,
             get_settings,
             update_settings,
+            get_logs_dir,
+            open_logs_folder,
+            get_recent_logs,
+            cancel_operation,
             create_snapshot,
             restore_snapshot,
+            push_backup_to_nas,
             get_catalog_backups,
             evaluate_retention,
             prune_backups,

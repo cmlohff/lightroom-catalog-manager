@@ -192,6 +192,23 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
           </div>
         )}
 
+        {/* Pending Deferred NAS Push Notice */}
+        {!catalog.is_nas_only && nasReachable && catalog.pending_nas_push_count > 0 && (
+          <button
+            type="button"
+            onClick={() => onViewBackups(catalog)}
+            className="w-full mb-3 px-3 py-1.5 rounded-lg bg-brand-blue/10 hover:bg-brand-blue/20 border border-brand-blue/30 text-brand-blue text-xs flex items-center justify-between transition-colors text-left"
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              <CloudUpload className="w-3.5 h-3.5 flex-shrink-0" />
+              {catalog.pending_nas_push_count === 1
+                ? "1 local backup pending NAS sync"
+                : `${catalog.pending_nas_push_count} local backups pending NAS sync`}
+            </span>
+            <span className="underline text-[11px] font-semibold">Push</span>
+          </button>
+        )}
+
         {/* Quarantine Notice */}
         {catalog.quarantined_files_exist && (
           <div className="mb-3 px-3 py-1.5 rounded-lg bg-brand-amber/10 border border-brand-amber/20 text-brand-amber text-xs flex items-center justify-between">

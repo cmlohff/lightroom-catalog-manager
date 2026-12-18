@@ -1,6 +1,9 @@
-use crate::core::archiver::execute_snapshot;
+use crate::core::archiver::execute_snapshot_cancellable;
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
-use crate::core::restorer::execute_restore;
+use crate::core::progress::{
+    check_cancelled, map_io_err, ProgressReader, ProgressWriter,
+};
+use crate::core::restorer::execute_restore_cancellable;
 use crate::core::retention::{matches_catalog_backup_filename, parse_backup_timestamp};
 use crate::core::AutoCleanPath;
 use crate::models::{
@@ -11,6 +14,8 @@ use chrono::{Local, NaiveDateTime, Utc};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use walkdir::WalkDir;
 
 pub const LEASE_FILENAME: &str = "checkout_lease.json";
 pub const LAST_CHECKIN_FILENAME: &str = "last_checkin.json";
@@ -359,6 +364,27 @@ pub fn bundle_smart_previews<F>(
 where
     F: Fn(ProgressEvent),
 {
+    let cancel_flag = AtomicBool::new(false);
+    bundle_smart_previews_cancellable(
+        catalog_dir,
+        catalog_stem,
+        nas_catalog_dir,
+        &cancel_flag,
+        progress_cb,
+    )
+}
+
+pub fn bundle_smart_previews_cancellable<F>(
+    catalog_dir: &Path,
+    catalog_stem: &str,
+    nas_catalog_dir: &Path,
+    cancel_flag: &AtomicBool,
+    progress_cb: F,
+) -> Result<SmartPreviewsBundleReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    check_cancelled(cancel_flag)?;
     let sp_dir_name = smart_previews_dir_name(catalog_stem);
     let sp_dir = catalog_dir.join(&sp_dir_name);
     if !sp_dir.is_dir() {
@@ -367,6 +393,14 @@ where
             sp_dir_name, catalog_dir
         ));
     }
+
+    let total_sp_bytes: u64 = WalkDir::new(&sp_dir)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum();
 
     fs::create_dir_all(nas_catalog_dir).map_err(|e| {
         format!(
@@ -385,7 +419,7 @@ where
     progress_cb(ProgressEvent {
         phase: "BundlingSmartPreviews".to_string(),
         bytes_processed: 0,
-        total_bytes: 0,
+        total_bytes: total_sp_bytes,
         rate_mb_s: 0.0,
         message: format!("Bundling {} to NAS (Zstd level 1)...", sp_dir_name),
     });
@@ -402,18 +436,35 @@ where
         .unwrap_or(2);
     let _ = zstd_encoder.multithread(workers);
 
-    let mut tar_builder = tar::Builder::new(zstd_encoder);
+    let progress_writer = ProgressWriter::new(
+        zstd_encoder,
+        total_sp_bytes,
+        cancel_flag,
+        |bytes, total, rate| {
+            progress_cb(ProgressEvent {
+                phase: "BundlingSmartPreviews".to_string(),
+                bytes_processed: if total > 0 { bytes.min(total) } else { bytes },
+                total_bytes: total,
+                rate_mb_s: rate,
+                message: format!("Bundling {} to NAS (Zstd level 1)...", sp_dir_name),
+            });
+        },
+    );
+
+    let mut tar_builder = tar::Builder::new(progress_writer);
     tar_builder
         .append_dir_all(&sp_dir_name, &sp_dir)
-        .map_err(|e| format!("Failed to pack Smart Previews directory: {}", e))?;
+        .map_err(|e| map_io_err("Failed to pack Smart Previews directory", e))?;
 
-    let zstd_encoder = tar_builder
+    let progress_writer = tar_builder
         .into_inner()
-        .map_err(|e| format!("Failed to finalize Smart Previews tar stream: {}", e))?;
+        .map_err(|e| map_io_err("Failed to finalize Smart Previews tar stream", e))?;
+
+    let zstd_encoder = progress_writer.into_inner();
 
     let hashing_writer = zstd_encoder
         .finish()
-        .map_err(|e| format!("Failed to finalize Smart Previews zstd stream: {}", e))?;
+        .map_err(|e| map_io_err("Failed to finalize Smart Previews zstd stream", e))?;
 
     let (mut tmp_file, expected_hash, compressed_bytes) = hashing_writer.finalize();
     tmp_file
@@ -422,21 +473,56 @@ where
         .map_err(|e| format!("Failed to sync Smart Previews archive to NAS: {}", e))?;
     drop(tmp_file);
 
+    check_cancelled(cancel_flag)?;
+
     progress_cb(ProgressEvent {
         phase: "VerifyingSmartPreviews".to_string(),
-        bytes_processed: compressed_bytes,
+        bytes_processed: 0,
         total_bytes: compressed_bytes,
         rate_mb_s: 0.0,
         message: "Verifying Smart Previews bundle over SMB (BLAKE3 read-back)...".to_string(),
     });
 
-    let readback_hash = compute_file_blake3(&tmp_path)?;
+    let readback_hash = {
+        let f = File::open(&tmp_path)
+            .map_err(|e| format!("Failed to reopen Smart Previews archive for verification: {}", e))?;
+        let mut reader = ProgressReader::new(
+            f,
+            compressed_bytes,
+            cancel_flag,
+            |bytes, total, rate| {
+                progress_cb(ProgressEvent {
+                    phase: "VerifyingSmartPreviews".to_string(),
+                    bytes_processed: bytes,
+                    total_bytes: total,
+                    rate_mb_s: rate,
+                    message: "Verifying Smart Previews bundle over SMB (BLAKE3 read-back)..."
+                        .to_string(),
+                });
+            },
+        );
+        let mut hasher = blake3::Hasher::new();
+        let mut buf = vec![0u8; 1024 * 1024];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| map_io_err("Failed verifying Smart Previews archive", e))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        hasher.finalize().to_hex().to_string()
+    };
+
     if readback_hash != expected_hash {
         return Err(format!(
             "Smart Previews NAS read-back BLAKE3 mismatch! Expected: {}, Got: {}",
             expected_hash, readback_hash
         ));
     }
+
+    check_cancelled(cancel_flag)?;
 
     atomic_replace_file(&tmp_path, &final_archive_path)
         .map_err(|e| format!("Failed to promote Smart Previews archive on NAS: {}", e))?;
@@ -463,6 +549,20 @@ pub fn extract_smart_previews<F>(
 where
     F: Fn(ProgressEvent),
 {
+    let cancel_flag = AtomicBool::new(false);
+    extract_smart_previews_cancellable(nas_sp_archive, catalog_dir, &cancel_flag, progress_cb)
+}
+
+pub fn extract_smart_previews_cancellable<F>(
+    nas_sp_archive: &Path,
+    catalog_dir: &Path,
+    cancel_flag: &AtomicBool,
+    progress_cb: F,
+) -> Result<PathBuf, String>
+where
+    F: Fn(ProgressEvent),
+{
+    check_cancelled(cancel_flag)?;
     if !nas_sp_archive.is_file() {
         return Err(format!(
             "Smart Previews archive does not exist on NAS: {:?}",
@@ -470,10 +570,12 @@ where
         ));
     }
 
+    let archive_size = fs::metadata(nas_sp_archive).map(|m| m.len()).unwrap_or(0);
+
     progress_cb(ProgressEvent {
         phase: "VerifyingSmartPreviews".to_string(),
         bytes_processed: 0,
-        total_bytes: 0,
+        total_bytes: archive_size,
         rate_mb_s: 0.0,
         message: "Verifying Smart Previews bundle BLAKE3 checksum...".to_string(),
     });
@@ -485,13 +587,40 @@ where
         )
     })?;
 
-    let actual_hash = compute_file_blake3(nas_sp_archive)?;
+    let actual_hash = {
+        let f = File::open(nas_sp_archive)
+            .map_err(|e| format!("Failed to open Smart Previews archive for hashing: {}", e))?;
+        let mut reader = ProgressReader::new(f, archive_size, cancel_flag, |bytes, total, rate| {
+            progress_cb(ProgressEvent {
+                phase: "VerifyingSmartPreviews".to_string(),
+                bytes_processed: bytes,
+                total_bytes: total,
+                rate_mb_s: rate,
+                message: "Verifying Smart Previews bundle BLAKE3 checksum...".to_string(),
+            });
+        });
+        let mut hasher = blake3::Hasher::new();
+        let mut buf = vec![0u8; 1024 * 1024];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| map_io_err("Failed hashing Smart Previews archive", e))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        hasher.finalize().to_hex().to_string()
+    };
+
     if actual_hash != expected_hash {
         return Err(format!(
             "Smart Previews archive BLAKE3 checksum mismatch!\nExpected: {}\nActual:   {}",
             expected_hash, actual_hash
         ));
     }
+
+    check_cancelled(cancel_flag)?;
 
     let temp_staging_dir =
         catalog_dir.join(format!(".tmp_sp_restore_{}", uuid::Uuid::new_v4()));
@@ -501,7 +630,7 @@ where
     progress_cb(ProgressEvent {
         phase: "ExtractingSmartPreviews".to_string(),
         bytes_processed: 0,
-        total_bytes: fs::metadata(nas_sp_archive).map(|m| m.len()).unwrap_or(0),
+        total_bytes: archive_size,
         rate_mb_s: 0.0,
         message: "Extracting Smart Previews travel bundle...".to_string(),
     });
@@ -509,12 +638,24 @@ where
     let archive_file = File::open(nas_sp_archive)
         .map_err(|e| format!("Failed to open Smart Previews archive: {}", e))?;
     let buf_reader = std::io::BufReader::with_capacity(256 * 1024, archive_file);
-    let zstd_decoder = zstd::stream::Decoder::new(buf_reader)
-        .map_err(|e| format!("Failed to initialize zstd decoder for Smart Previews: {}", e))?;
+    let progress_reader =
+        ProgressReader::new(buf_reader, archive_size, cancel_flag, |bytes, total, rate| {
+            progress_cb(ProgressEvent {
+                phase: "ExtractingSmartPreviews".to_string(),
+                bytes_processed: bytes,
+                total_bytes: total,
+                rate_mb_s: rate,
+                message: "Extracting Smart Previews travel bundle...".to_string(),
+            });
+        });
+    let zstd_decoder = zstd::stream::Decoder::new(progress_reader)
+        .map_err(|e| map_io_err("Failed to initialize zstd decoder for Smart Previews", e))?;
     let mut tar_archive = tar::Archive::new(zstd_decoder);
     tar_archive
         .unpack(&temp_staging_dir)
-        .map_err(|e| format!("Failed to extract Smart Previews tar archive: {}", e))?;
+        .map_err(|e| map_io_err("Failed to extract Smart Previews tar archive", e))?;
+
+    check_cancelled(cancel_flag)?;
 
     // Locate extracted *Smart Previews.lrdata directory
     let mut extracted_sp_dir: Option<PathBuf> = None;
@@ -584,6 +725,38 @@ pub fn execute_checkout<F>(
 where
     F: Fn(ProgressEvent),
 {
+    let cancel_flag = AtomicBool::new(false);
+    execute_checkout_cancellable(
+        catalog_name,
+        local_catalog_dir_str,
+        nas_target_root_str,
+        machine_id,
+        machine_name,
+        include_smart_previews,
+        note,
+        enforce_process_check,
+        &cancel_flag,
+        progress_callback,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_checkout_cancellable<F>(
+    catalog_name: &str,
+    local_catalog_dir_str: &str,
+    nas_target_root_str: &str,
+    machine_id: &str,
+    machine_name: &str,
+    include_smart_previews: bool,
+    note: Option<&str>,
+    enforce_process_check: bool,
+    cancel_flag: &AtomicBool,
+    progress_callback: F,
+) -> Result<CheckoutReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    check_cancelled(cancel_flag)?;
     let nas_root = Path::new(nas_target_root_str);
     if !nas_root.exists() {
         return Err(format!(
@@ -717,11 +890,12 @@ where
     }
 
     // Restore the latest NAS backup into local_catalog_dir
-    let restore_report = execute_restore(
+    let restore_report = execute_restore_cancellable(
         &latest_backup_path.to_string_lossy(),
         local_catalog_dir_str,
         Some(catalog_name),
         enforce_process_check,
+        cancel_flag,
         &progress_callback,
     )?;
 
@@ -731,7 +905,12 @@ where
 
     if include_smart_previews {
         if nas_sp_path.is_file() {
-            extract_smart_previews(&nas_sp_path, local_catalog_dir, &progress_callback)?;
+            extract_smart_previews_cancellable(
+                &nas_sp_path,
+                local_catalog_dir,
+                cancel_flag,
+                &progress_callback,
+            )?;
             smart_previews_extracted = true;
         } else {
             let msg = "No Smart Previews travel bundle was found on the NAS; catalog checked out without Smart Previews.".to_string();
@@ -789,6 +968,38 @@ pub fn execute_checkin<F>(
 where
     F: Fn(ProgressEvent),
 {
+    let cancel_flag = AtomicBool::new(false);
+    execute_checkin_cancellable(
+        catalog_dir_str,
+        catalog_name,
+        nas_target_root_str,
+        machine_id,
+        machine_name,
+        compression_level,
+        force_overwrite,
+        enforce_process_check,
+        &cancel_flag,
+        progress_callback,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_checkin_cancellable<F>(
+    catalog_dir_str: &str,
+    catalog_name: &str,
+    nas_target_root_str: &str,
+    machine_id: &str,
+    machine_name: &str,
+    compression_level: i32,
+    force_overwrite: bool,
+    enforce_process_check: bool,
+    cancel_flag: &AtomicBool,
+    progress_callback: F,
+) -> Result<CheckinReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    check_cancelled(cancel_flag)?;
     let nas_root = Path::new(nas_target_root_str);
     if !nas_root.exists() {
         return Err(format!(
@@ -839,13 +1050,14 @@ where
     }
 
     // Create verified snapshot & replicate to NAS
-    let snapshot_report = execute_snapshot(
+    let snapshot_report = execute_snapshot_cancellable(
         catalog_dir_str,
         Some(catalog_name),
         true,
         nas_target_root_str,
         compression_level,
         enforce_process_check,
+        cancel_flag,
         &progress_callback,
     )?;
 
@@ -930,6 +1142,29 @@ pub fn execute_pull_checkin<F>(
 where
     F: Fn(ProgressEvent),
 {
+    let cancel_flag = AtomicBool::new(false);
+    execute_pull_checkin_cancellable(
+        catalog_dir_str,
+        catalog_name,
+        nas_target_root_str,
+        enforce_process_check,
+        &cancel_flag,
+        progress_callback,
+    )
+}
+
+pub fn execute_pull_checkin_cancellable<F>(
+    catalog_dir_str: &str,
+    catalog_name: &str,
+    nas_target_root_str: &str,
+    enforce_process_check: bool,
+    cancel_flag: &AtomicBool,
+    progress_callback: F,
+) -> Result<PullCheckinReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    check_cancelled(cancel_flag)?;
     let nas_root = Path::new(nas_target_root_str);
     if !nas_root.exists() {
         return Err(format!(
@@ -976,11 +1211,12 @@ where
         ));
     }
 
-    let restore_report = execute_restore(
+    let restore_report = execute_restore_cancellable(
         &backup_path.to_string_lossy(),
         catalog_dir_str,
         Some(catalog_name),
         enforce_process_check,
+        cancel_flag,
         progress_callback,
     )?;
 

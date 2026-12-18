@@ -111,6 +111,8 @@ pub struct CatalogInfo {
     pub is_locked: bool,
     pub local_backup_count: usize,
     pub nas_backup_count: usize,
+    #[serde(default)]
+    pub pending_nas_push_count: usize,
     pub quarantined_files_exist: bool,
     pub last_modified: String,
     pub checkout_status: CheckoutStatus,
@@ -119,6 +121,8 @@ pub struct CatalogInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
     pub catalog_dir: String,
     #[serde(default)]
     pub catalog_name: Option<String>,
@@ -142,6 +146,8 @@ pub struct SnapshotReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RestoreRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
     pub backup_file_path: String,
     pub catalog_dir: String,
     #[serde(default)]
@@ -168,7 +174,28 @@ pub struct BackupFileMeta {
     pub created_at: String,
     pub size_bytes: u64,
     pub is_nas: bool,
+    #[serde(default)]
+    pub on_nas: bool,
     pub blake3_available: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushBackupToNasRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
+    pub catalog_dir: String,
+    pub catalog_name: String,
+    pub local_backup_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReplicationReport {
+    pub local_archive_path: String,
+    pub nas_archive_path: String,
+    pub blake3_hash: String,
+    pub bytes_copied: u64,
+    pub already_synced: bool,
+    pub duration_seconds: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -198,6 +225,8 @@ pub struct ProgressEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrepareTravelBundleRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
     pub catalog_dir: String,
     #[serde(default)]
     pub catalog_name: Option<String>,
@@ -223,6 +252,8 @@ pub struct PrepareTravelBundleReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckoutRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
     pub catalog_name: String,
     #[serde(default)]
     pub local_catalog_dir: Option<String>,
@@ -250,6 +281,8 @@ pub struct CheckinConflictReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CheckinRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
     pub catalog_dir: String,
     pub catalog_name: String,
     #[serde(default)]
@@ -265,6 +298,8 @@ pub struct CheckinReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PullCheckinRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
     pub catalog_dir: String,
     pub catalog_name: String,
 }

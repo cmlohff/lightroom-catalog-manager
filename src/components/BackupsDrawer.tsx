@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   X,
   History,
@@ -10,13 +10,19 @@ import {
   RotateCcw,
   Copy,
   Check,
+  CloudUpload,
+  Ban,
+  Clock,
+  CheckCircle2,
 } from "lucide-react";
-import { BackupFileMeta, CatalogInfo, RetentionReport } from "../types";
+import { BackupFileMeta, CatalogInfo, ProgressEvent, RetentionReport } from "../types";
 import { api } from "../services/ipc";
 
 interface BackupsDrawerProps {
   catalog: CatalogInfo | null;
   retentionLimit: number;
+  nasReachable: boolean;
+  onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onRestoreFromBackup: (backupPath: string) => void;
   onDataChanged: () => void;
@@ -25,6 +31,8 @@ interface BackupsDrawerProps {
 export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   catalog,
   retentionLimit,
+  nasReachable,
+  onRunningChange,
   onClose,
   onRestoreFromBackup,
   onDataChanged,
@@ -35,6 +43,11 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const [pushingPath, setPushingPath] = useState<string | null>(null);
+  const [pushCancelling, setPushCancelling] = useState(false);
+  const [pushProgress, setPushProgress] = useState<ProgressEvent | null>(null);
+  const [pushNotice, setPushNotice] = useState<{ kind: "success" | "cancelled"; text: string } | null>(null);
+  const pushOpIdRef = useRef<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     description: string;
@@ -173,6 +186,64 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
     });
   };
 
+  const handlePushToNas = async (backup: BackupFileMeta) => {
+    if (!catalog || pushingPath || !nasReachable) return;
+    const opId = crypto.randomUUID();
+    pushOpIdRef.current = opId;
+    setPushingPath(backup.path);
+    setPushCancelling(false);
+    setPushProgress(null);
+    setPushNotice(null);
+    setActionError(null);
+    onRunningChange?.(true);
+
+    try {
+      const rep = await api.pushBackupToNas(
+        {
+          operation_id: opId,
+          catalog_dir: catalog.catalog_dir,
+          catalog_name: catalog.catalog_name,
+          local_backup_path: backup.path,
+        },
+        (ev) => setPushProgress(ev)
+      );
+      setPushNotice({
+        kind: "success",
+        text: rep.already_synced
+          ? `"${backup.filename}" is already present and BLAKE3-verified on NAS.`
+          : `"${backup.filename}" replicated to NAS and BLAKE3-verified (${rep.duration_seconds.toFixed(1)}s).`,
+      });
+      await loadData();
+      onDataChanged();
+    } catch (err: any) {
+      const msg = typeof err === "string" ? err : err?.message || "Failed to push backup to NAS";
+      if (msg === "OPERATION_CANCELLED") {
+        setPushNotice({
+          kind: "cancelled",
+          text: "Cancelled — temporary files cleaned up.",
+        });
+      } else {
+        setActionError(msg);
+      }
+    } finally {
+      pushOpIdRef.current = null;
+      setPushingPath(null);
+      setPushCancelling(false);
+      setPushProgress(null);
+      onRunningChange?.(false);
+    }
+  };
+
+  const handleCancelPush = async () => {
+    if (!pushOpIdRef.current || pushCancelling) return;
+    setPushCancelling(true);
+    try {
+      await api.cancelOperation(pushOpIdRef.current);
+    } catch (e) {
+      console.error("Failed to cancel NAS push:", e);
+    }
+  };
+
   if (!catalog) return null;
 
   const formatBytes = (bytes: number) => {
@@ -199,7 +270,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors"
+            disabled={Boolean(pushingPath)}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-dark transition-colors disabled:opacity-40"
           >
             <X className="w-5 h-5" />
           </button>
@@ -266,6 +338,23 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
             </div>
           )}
 
+          {pushNotice && (
+            <div
+              className={`p-3 rounded-lg border flex items-center space-x-2 text-xs ${
+                pushNotice.kind === "success"
+                  ? "bg-brand-emerald/10 border-brand-emerald/30 text-brand-emerald"
+                  : "bg-surface-dark border-surface-border text-gray-300"
+              }`}
+            >
+              {pushNotice.kind === "success" ? (
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              ) : (
+                <Ban className="w-4 h-4 text-gray-400 flex-shrink-0" />
+              )}
+              <span>{pushNotice.text}</span>
+            </div>
+          )}
+
           <h3 className="text-xs font-semibold text-gray-300 uppercase tracking-wider">
             Discovered Archives ({backups.length})
           </h3>
@@ -274,78 +363,177 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
               <div className="p-8 text-center text-xs text-gray-400">Scanning backups...</div>
             ) : backups.length > 0 ? (
               <div className="space-y-2">
-                {backups.map((b) => (
-                  <div
-                    key={b.path}
-                    className="p-3.5 rounded-xl bg-surface-dark border border-surface-border flex items-center justify-between text-xs hover:border-gray-500 transition-colors"
-                  >
-                    <div className="flex items-center space-x-3 truncate">
-                      <div className="p-2 rounded-lg bg-surface-card border border-surface-border">
-                        {b.is_nas ? (
-                          <Server className="w-4 h-4 text-brand-blue" />
-                        ) : (
-                          <HardDrive className="w-4 h-4 text-brand-emerald" />
-                        )}
-                      </div>
-                      <div className="truncate">
-                        <span className="font-mono font-medium text-white block truncate" title={b.filename}>
-                          {b.filename}
-                        </span>
-                        <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-0.5">
-                          <span title={b.created_at} className="text-gray-300 font-medium">
-                            {formatRelativeTime(b.created_at)}
-                          </span>
-                          <span>•</span>
-                          <span className="font-mono text-gray-300">{formatBytes(b.size_bytes)}</span>
-                          <span>•</span>
-                          {b.blake3_available ? (
-                            <span className="text-brand-emerald flex items-center gap-0.5">
-                              <ShieldCheck className="w-3 h-3" /> BLAKE3 verified
-                            </span>
-                          ) : (
-                            <span className="text-gray-500 flex items-center gap-0.5" title="No .blake3 sidecar file found for this archive">
-                              No checksum
-                            </span>
+                {backups.map((b) => {
+                  const isPushingThis = pushingPath === b.path;
+                  const showPushButton = !b.is_nas && !b.on_nas;
+                  return (
+                    <div
+                      key={b.path}
+                      className="p-3.5 rounded-xl bg-surface-dark border border-surface-border text-xs hover:border-gray-500 transition-colors space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-3 truncate">
+                          <div className="p-2 rounded-lg bg-surface-card border border-surface-border">
+                            {b.is_nas ? (
+                              <Server className="w-4 h-4 text-brand-blue" />
+                            ) : (
+                              <HardDrive className="w-4 h-4 text-brand-emerald" />
+                            )}
+                          </div>
+                          <div className="truncate">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="font-mono font-medium text-white block truncate"
+                                title={b.filename}
+                              >
+                                {b.filename}
+                              </span>
+                              {showPushButton && (
+                                <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-brand-amber/15 border border-brand-amber/30 text-brand-amber font-medium">
+                                  Local only
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-0.5">
+                              <span title={b.created_at} className="text-gray-300 font-medium">
+                                {formatRelativeTime(b.created_at)}
+                              </span>
+                              <span>•</span>
+                              <span className="font-mono text-gray-300">
+                                {formatBytes(b.size_bytes)}
+                              </span>
+                              <span>•</span>
+                              {b.blake3_available ? (
+                                <span className="text-brand-emerald flex items-center gap-0.5">
+                                  <ShieldCheck className="w-3 h-3" /> BLAKE3 verified
+                                </span>
+                              ) : (
+                                <span
+                                  className="text-gray-500 flex items-center gap-0.5"
+                                  title="No .blake3 sidecar file found for this archive"
+                                >
+                                  No checksum
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center space-x-1.5 flex-shrink-0 ml-3">
+                          {showPushButton && !isPushingThis && (
+                            <button
+                              onClick={() => handlePushToNas(b)}
+                              disabled={!nasReachable || Boolean(pushingPath) || deleting}
+                              className="px-2.5 py-1 rounded-lg bg-brand-blue/15 hover:bg-brand-blue/25 border border-brand-blue/30 text-brand-blue text-[11px] font-semibold flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                              title={
+                                !nasReachable
+                                  ? "Connect to NAS to push this local backup"
+                                  : "Replicate this local backup to NAS with BLAKE3 verification"
+                              }
+                            >
+                              <CloudUpload className="w-3.5 h-3.5" />
+                              Push to NAS
+                            </button>
                           )}
+
+                          <button
+                            onClick={() => handleCopyPath(b.path)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-card transition-colors"
+                            title="Copy full archive path"
+                          >
+                            {copiedPath === b.path ? (
+                              <Check className="w-4 h-4 text-brand-emerald" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              onClose();
+                              onRestoreFromBackup(b.path);
+                            }}
+                            disabled={Boolean(pushingPath)}
+                            className="p-1.5 rounded-lg text-brand-blue hover:bg-brand-blue/10 border border-transparent hover:border-brand-blue/20 transition-colors disabled:opacity-40"
+                            title="Restore this backup"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                          </button>
+
+                          <button
+                            onClick={() => handleDeleteSingle(b)}
+                            disabled={deleting || Boolean(pushingPath)}
+                            className="p-1.5 rounded-lg text-gray-400 hover:text-brand-alert hover:bg-brand-alert/10 transition-colors disabled:opacity-40"
+                            title="Delete this archive"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
+
+                      {/* Inline Push-to-NAS Progress */}
+                      {isPushingThis && (
+                        <div className="pt-2 border-t border-surface-border/60 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-brand-blue flex items-center gap-1.5 truncate">
+                              <Clock className="w-3 h-3 animate-spin flex-shrink-0" />
+                              <span className="truncate">
+                                {pushCancelling
+                                  ? "Cancelling..."
+                                  : pushProgress?.message || "Preparing NAS replication..."}
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              {pushProgress && pushProgress.total_bytes > 0 && (
+                                <span className="font-mono text-gray-400">
+                                  {Math.min(
+                                    100,
+                                    Math.round(
+                                      (pushProgress.bytes_processed / pushProgress.total_bytes) * 100
+                                    )
+                                  )}
+                                  %
+                                  {pushProgress.rate_mb_s > 0.05
+                                    ? ` • ${pushProgress.rate_mb_s.toFixed(1)} MB/s`
+                                    : ""}
+                                </span>
+                              )}
+                              <button
+                                onClick={handleCancelPush}
+                                disabled={pushCancelling}
+                                className="px-2 py-0.5 rounded bg-surface-card hover:bg-brand-alert/20 border border-surface-border text-gray-300 hover:text-white text-[10px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <Ban className="w-3 h-3 text-brand-alert" />
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-surface-card border border-surface-border overflow-hidden">
+                            {pushProgress && pushProgress.total_bytes > 0 ? (
+                              <div
+                                className="h-full bg-brand-blue transition-all duration-150"
+                                style={{
+                                  width: `${Math.min(
+                                    100,
+                                    Math.max(
+                                      2,
+                                      Math.round(
+                                        (pushProgress.bytes_processed / pushProgress.total_bytes) *
+                                          100
+                                      )
+                                    )
+                                  )}%`,
+                                }}
+                              />
+                            ) : (
+                              <div className="h-full bg-brand-blue/75 animate-pulse w-full" />
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
-
-                    <div className="flex items-center space-x-1.5 flex-shrink-0 ml-3">
-                      <button
-                        onClick={() => handleCopyPath(b.path)}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-surface-card transition-colors"
-                        title="Copy full archive path"
-                      >
-                        {copiedPath === b.path ? (
-                          <Check className="w-4 h-4 text-brand-emerald" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          onClose();
-                          onRestoreFromBackup(b.path);
-                        }}
-                        className="p-1.5 rounded-lg text-brand-blue hover:bg-brand-blue/10 border border-transparent hover:border-brand-blue/20 transition-colors"
-                        title="Restore this backup"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        onClick={() => handleDeleteSingle(b)}
-                        disabled={deleting}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-brand-alert hover:bg-brand-alert/10 transition-colors disabled:opacity-40"
-                        title="Delete this archive"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="p-8 text-center rounded-xl bg-surface-dark border border-surface-border text-xs text-gray-400">
@@ -390,7 +578,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
         <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
+            disabled={Boolean(pushingPath)}
+            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors disabled:opacity-40"
           >
             Close
           </button>

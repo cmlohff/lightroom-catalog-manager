@@ -1,16 +1,23 @@
-use crate::core::AutoCleanPath;
+use crate::core::checkout::{atomic_replace_file, read_sidecar_blake3};
 use crate::core::integrity::{
     compact_and_checkpoint_database, is_sqlite_database, verify_database_integrity,
     verify_rocksdb_structure,
 };
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
-use crate::models::{ProgressEvent, SnapshotReport};
+use crate::core::progress::{
+    check_cancelled, map_io_err, ProgressReader, ProgressWriter, OPERATION_CANCELLED,
+};
+use crate::core::AutoCleanPath;
+use crate::models::{ProgressEvent, ReplicationReport, SnapshotReport};
 use chrono::Local;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 use walkdir::WalkDir;
+
+const STREAM_BUF_SIZE: usize = 1024 * 1024; // 1 MiB chunked streaming buffer
 
 struct HashingWriter<W: Write> {
     writer: W,
@@ -46,6 +53,264 @@ impl<W: Write> Write for HashingWriter<W> {
     }
 }
 
+fn write_sidecar_atomic(sidecar_path: &Path, digest: &str, archive_filename: &str) -> Result<(), String> {
+    let parent = sidecar_path
+        .parent()
+        .ok_or_else(|| format!("Invalid sidecar path: {:?}", sidecar_path))?;
+    let tmp_path = parent.join(format!(".tmp_b3_{}.tmp", uuid_v4()));
+    let mut tmp_guard = AutoCleanPath::file(tmp_path.clone());
+
+    let content = format!("{}  {}\n", digest, archive_filename);
+    {
+        let mut f = File::create(&tmp_path)
+            .map_err(|e| format!("Failed to create temporary sidecar {:?}: {}", tmp_path, e))?;
+        f.write_all(content.as_bytes())
+            .and_then(|_| f.flush())
+            .and_then(|_| f.sync_all())
+            .map_err(|e| format!("Failed to write temporary sidecar {:?}: {}", tmp_path, e))?;
+    }
+
+    atomic_replace_file(&tmp_path, sidecar_path)
+        .map_err(|e| format!("Failed to atomically commit sidecar {:?}: {}", sidecar_path, e))?;
+    tmp_guard.disarm();
+    Ok(())
+}
+
+/// Replicates an existing local `.tar.zst` backup archive to `nas_catalog_dir` with:
+/// - local BLAKE3 resolution (using `expected_blake3`, `.blake3` sidecar, or streaming hash)
+/// - idempotent short-circuit if the destination archive + matching `.blake3` already exist on NAS
+/// - 1 MiB chunked SMB copy with byte-level `ProgressReader` and cooperative cancellation
+/// - `flush()` + `sync_all()` + full SMB read-back BLAKE3 verification
+/// - atomic promotion of both the archive and its `.blake3` sidecar
+pub fn replicate_archive_to_nas<F>(
+    local_archive_path: &Path,
+    expected_blake3: Option<&str>,
+    nas_catalog_dir: &Path,
+    cancel_flag: &AtomicBool,
+    progress_cb: F,
+) -> Result<ReplicationReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    let start_time = Instant::now();
+    check_cancelled(cancel_flag)?;
+
+    if !local_archive_path.is_file() {
+        return Err(format!(
+            "Local backup archive does not exist: {:?}",
+            local_archive_path
+        ));
+    }
+
+    let archive_filename = local_archive_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| format!("Invalid local archive filename: {:?}", local_archive_path))?
+        .to_string();
+    let sidecar_filename = format!("{}.blake3", archive_filename);
+    let archive_size = fs::metadata(local_archive_path)
+        .map(|m| m.len())
+        .unwrap_or(0);
+
+    // 1. Resolve expected BLAKE3 hash (caller-provided -> local sidecar -> compute on the fly)
+    let blake3_digest = if let Some(h) = expected_blake3.map(str::trim).filter(|s| !s.is_empty()) {
+        h.to_string()
+    } else if let Some(sidecar_hash) = read_sidecar_blake3(local_archive_path)? {
+        sidecar_hash
+    } else {
+        progress_cb(ProgressEvent {
+            phase: "HashingLocal".to_string(),
+            bytes_processed: 0,
+            total_bytes: archive_size,
+            rate_mb_s: 0.0,
+            message: format!("Computing local BLAKE3 checksum for {}...", archive_filename),
+        });
+
+        let src_file = File::open(local_archive_path)
+            .map_err(|e| format!("Failed to open local archive for hashing: {}", e))?;
+        let mut reader = ProgressReader::new(src_file, archive_size, cancel_flag, |bytes, total, rate| {
+            progress_cb(ProgressEvent {
+                phase: "HashingLocal".to_string(),
+                bytes_processed: bytes,
+                total_bytes: total,
+                rate_mb_s: rate,
+                message: format!("Computing local BLAKE3 checksum ({})...", archive_filename),
+            });
+        });
+
+        let mut hasher = blake3::Hasher::new();
+        let mut buf = vec![0u8; STREAM_BUF_SIZE];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| map_io_err("Failed while hashing local archive", e))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        hasher.finalize().to_hex().to_string()
+    };
+
+    check_cancelled(cancel_flag)?;
+
+    // 2. Ensure NAS catalog directory exists
+    fs::create_dir_all(nas_catalog_dir).map_err(|e| {
+        format!(
+            "Failed to access NAS catalog directory {:?}: {}",
+            nas_catalog_dir, e
+        )
+    })?;
+
+    let nas_final_path = nas_catalog_dir.join(&archive_filename);
+    let nas_sidecar_final_path = nas_catalog_dir.join(&sidecar_filename);
+
+    // 3. Idempotent short-circuit if already synced with matching BLAKE3 sidecar
+    if nas_final_path.is_file() {
+        if let Ok(Some(existing_nas_hash)) = read_sidecar_blake3(&nas_final_path) {
+            if existing_nas_hash == blake3_digest {
+                let elapsed = start_time.elapsed().as_secs_f32();
+                progress_cb(ProgressEvent {
+                    phase: "Complete".to_string(),
+                    bytes_processed: archive_size,
+                    total_bytes: archive_size,
+                    rate_mb_s: 0.0,
+                    message: "Archive is already present and BLAKE3-verified on NAS.".to_string(),
+                });
+                return Ok(ReplicationReport {
+                    local_archive_path: local_archive_path.to_string_lossy().to_string(),
+                    nas_archive_path: nas_final_path.to_string_lossy().to_string(),
+                    blake3_hash: blake3_digest,
+                    bytes_copied: 0,
+                    already_synced: true,
+                    duration_seconds: elapsed,
+                });
+            }
+        }
+    }
+
+    // 4. Stream copy to temporary NAS file with AutoCleanPath guard
+    let nas_tmp_path = nas_catalog_dir.join(format!(".tmp_{}.tar.zst", uuid_v4()));
+    let mut nas_tmp_guard = AutoCleanPath::file(nas_tmp_path.clone());
+
+    progress_cb(ProgressEvent {
+        phase: "ReplicatingToNAS".to_string(),
+        bytes_processed: 0,
+        total_bytes: archive_size,
+        rate_mb_s: 0.0,
+        message: format!("Copying {} to NAS...", archive_filename),
+    });
+
+    {
+        let src_file = File::open(local_archive_path)
+            .map_err(|e| format!("Failed to open local archive {:?}: {}", local_archive_path, e))?;
+        let mut progress_src =
+            ProgressReader::new(src_file, archive_size, cancel_flag, |bytes, total, rate| {
+                progress_cb(ProgressEvent {
+                    phase: "ReplicatingToNAS".to_string(),
+                    bytes_processed: bytes,
+                    total_bytes: total,
+                    rate_mb_s: rate,
+                    message: format!("Copying {} to NAS...", archive_filename),
+                });
+            });
+
+        let dest_raw = File::create(&nas_tmp_path)
+            .map_err(|e| format!("Failed to create temporary NAS file {:?}: {}", nas_tmp_path, e))?;
+        let mut dest_file = std::io::BufWriter::with_capacity(STREAM_BUF_SIZE, dest_raw);
+
+        let mut buf = vec![0u8; STREAM_BUF_SIZE];
+        loop {
+            let n = progress_src
+                .read(&mut buf)
+                .map_err(|e| map_io_err("Failed reading local archive during NAS copy", e))?;
+            if n == 0 {
+                break;
+            }
+            check_cancelled(cancel_flag)?;
+            dest_file
+                .write_all(&buf[..n])
+                .map_err(|e| map_io_err("Failed writing to NAS share", e))?;
+        }
+
+        dest_file
+            .flush()
+            .map_err(|e| map_io_err("Failed flushing NAS file", e))?;
+        let inner_file = dest_file
+            .into_inner()
+            .map_err(|e| format!("Failed finalizing NAS write buffer: {}", e))?;
+        inner_file
+            .sync_all()
+            .map_err(|e| map_io_err("Failed syncing NAS file to disk", e))?;
+    }
+
+    check_cancelled(cancel_flag)?;
+
+    // 5. Full SMB read-back BLAKE3 verification
+    progress_cb(ProgressEvent {
+        phase: "VerifyingNAS".to_string(),
+        bytes_processed: 0,
+        total_bytes: archive_size,
+        rate_mb_s: 0.0,
+        message: "Verifying NAS copy integrity (BLAKE3 read-back over SMB)...".to_string(),
+    });
+
+    let nas_digest = {
+        let verify_file = File::open(&nas_tmp_path)
+            .map_err(|e| format!("Failed to reopen NAS temp file for verification: {}", e))?;
+        let mut verify_reader =
+            ProgressReader::new(verify_file, archive_size, cancel_flag, |bytes, total, rate| {
+                progress_cb(ProgressEvent {
+                    phase: "VerifyingNAS".to_string(),
+                    bytes_processed: bytes,
+                    total_bytes: total,
+                    rate_mb_s: rate,
+                    message: "Verifying NAS copy integrity (BLAKE3 read-back over SMB)..."
+                        .to_string(),
+                });
+            });
+
+        let mut nas_hasher = blake3::Hasher::new();
+        let mut buf = vec![0u8; STREAM_BUF_SIZE];
+        loop {
+            let n = verify_reader
+                .read(&mut buf)
+                .map_err(|e| map_io_err("Failed reading NAS temp file for BLAKE3 check", e))?;
+            if n == 0 {
+                break;
+            }
+            nas_hasher.update(&buf[..n]);
+        }
+        nas_hasher.finalize().to_hex().to_string()
+    };
+
+    if nas_digest != blake3_digest {
+        return Err(format!(
+            "NAS copy BLAKE3 checksum mismatch (network bit rot or partial copy). Expected: {}, Got: {}",
+            blake3_digest, nas_digest
+        ));
+    }
+
+    check_cancelled(cancel_flag)?;
+
+    // 6. Atomically promote archive and write sidecar atomically
+    atomic_replace_file(&nas_tmp_path, &nas_final_path)
+        .map_err(|e| format!("Failed to promote NAS archive {:?}: {}", nas_final_path, e))?;
+    nas_tmp_guard.disarm();
+
+    write_sidecar_atomic(&nas_sidecar_final_path, &blake3_digest, &archive_filename)?;
+
+    let elapsed = start_time.elapsed().as_secs_f32();
+    Ok(ReplicationReport {
+        local_archive_path: local_archive_path.to_string_lossy().to_string(),
+        nas_archive_path: nas_final_path.to_string_lossy().to_string(),
+        blake3_hash: blake3_digest,
+        bytes_copied: archive_size,
+        already_synced: false,
+        duration_seconds: elapsed,
+    })
+}
+
 pub fn execute_snapshot<F>(
     catalog_dir_str: &str,
     catalog_name: Option<&str>,
@@ -58,7 +323,36 @@ pub fn execute_snapshot<F>(
 where
     F: Fn(ProgressEvent),
 {
+    let cancel_flag = AtomicBool::new(false);
+    execute_snapshot_cancellable(
+        catalog_dir_str,
+        catalog_name,
+        replicate_to_nas,
+        nas_target_root,
+        compression_level,
+        enforce_process_check,
+        &cancel_flag,
+        progress_callback,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn execute_snapshot_cancellable<F>(
+    catalog_dir_str: &str,
+    catalog_name: Option<&str>,
+    replicate_to_nas: bool,
+    nas_target_root: &str,
+    compression_level: i32,
+    enforce_process_check: bool,
+    cancel_flag: &AtomicBool,
+    progress_callback: F,
+) -> Result<SnapshotReport, String>
+where
+    F: Fn(ProgressEvent),
+{
     let start_time = Instant::now();
+    check_cancelled(cancel_flag)?;
+
     let catalog_dir = Path::new(catalog_dir_str);
     if !catalog_dir.exists() {
         return Err(format!("Catalog directory does not exist: {:?}", catalog_dir));
@@ -118,6 +412,8 @@ where
         ));
     }
 
+    check_cancelled(cancel_flag)?;
+
     // 2. Pre-flight SQLite Integrity Checks
     progress_callback(ProgressEvent {
         phase: "CheckingIntegrity".to_string(),
@@ -128,6 +424,7 @@ where
     });
 
     verify_database_integrity(&lrcat_path)?;
+    check_cancelled(cancel_flag)?;
 
     let lrcat_data_path = catalog_dir.join(format!("{}.lrcat-data", catalog_stem));
     let has_lrcat_data = lrcat_data_path.exists();
@@ -173,46 +470,43 @@ where
         }
     }
 
-    // 3. Staging and Compacting via VACUUM INTO
+    check_cancelled(cancel_flag)?;
+
+    // 3. Staging and Compacting via VACUUM INTO (indeterminate progress)
     let temp_staging_dir = catalog_dir.join(format!(".tmp_staging_{}", uuid_v4()));
     fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
-    let _staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
+    let staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
 
     progress_callback(ProgressEvent {
         phase: "Compacting".to_string(),
         bytes_processed: 0,
         total_bytes: 0,
         rate_mb_s: 0.0,
-        message: "Compacting database pages and integrating WAL journals...".to_string(),
+        message: "Compacting database pages and integrating WAL journals (VACUUM INTO)...".to_string(),
     });
 
     let staged_lrcat = temp_staging_dir.join(format!("{}.lrcat", catalog_stem));
-    let compact_res = compact_and_checkpoint_database(&lrcat_path, &staged_lrcat);
-    if let Err(e) = compact_res {
-        let _ = fs::remove_dir_all(&temp_staging_dir);
-        return Err(format!("Database compaction failed: {}", e));
-    }
+    compact_and_checkpoint_database(&lrcat_path, &staged_lrcat)
+        .map_err(|e| format!("Database compaction failed: {}", e))?;
+
+    check_cancelled(cancel_flag)?;
 
     let staged_lrcat_data = temp_staging_dir.join(format!("{}.lrcat-data", catalog_stem));
     if has_lrcat_data {
         if is_lrcat_data_sqlite {
-            let compact_data_res = compact_and_checkpoint_database(&lrcat_data_path, &staged_lrcat_data);
-            if let Err(e) = compact_data_res {
-                let _ = fs::remove_dir_all(&temp_staging_dir);
-                return Err(format!("Data database compaction failed: {}", e));
-            }
+            compact_and_checkpoint_database(&lrcat_data_path, &staged_lrcat_data)
+                .map_err(|e| format!("Data database compaction failed: {}", e))?;
         } else if lrcat_data_path.is_file() {
-            // Non-SQLite single file: copy to staging
-            if let Err(e) = fs::copy(&lrcat_data_path, &staged_lrcat_data) {
-                let _ = fs::remove_dir_all(&temp_staging_dir);
-                return Err(format!("Data file copy failed: {}", e));
-            }
+            fs::copy(&lrcat_data_path, &staged_lrcat_data)
+                .map_err(|e| format!("Data file copy failed: {}", e))?;
         }
         // Note: If lrcat_data_path is a directory (e.g. RocksDB SST/blob store),
         // we stream it directly into the archive without duplicating multi-gigabyte files to staging.
     }
 
-    // Calculate uncompressed bytes
+    check_cancelled(cancel_flag)?;
+
+    // Pre-calculate total uncompressed input bytes before streaming
     let mut uncompressed_bytes: u64 = 0;
     if let Ok(m) = fs::metadata(&staged_lrcat) {
         uncompressed_bytes += m.len();
@@ -243,7 +537,7 @@ where
         }
     }
 
-    // 4. Phase 1: Local Archival Stream
+    // 4. Phase 1: Local Archival Stream (with byte-level ProgressWriter + cancellation)
     let now = Local::now();
     let timestamp_str = now.format("%Y-%m-%d_%H%M%S").to_string();
     let backup_filename = format!("{}_backup_{}.tar.zst", catalog_stem, timestamp_str);
@@ -283,18 +577,16 @@ where
 
     // Process & lock check immediately before compression stream begins
     if enforce_process_check && is_lightroom_running() {
-        let _ = fs::remove_dir_all(&temp_staging_dir);
-        let _ = fs::remove_file(&local_backup_tmp_path);
         return Err("Adobe Lightroom was launched during backup preparation. Backup aborted to prevent inconsistent catalog state.".to_string());
     }
     if is_catalog_locked(catalog_dir, &catalog_stem) {
-        let _ = fs::remove_dir_all(&temp_staging_dir);
-        let _ = fs::remove_file(&local_backup_tmp_path);
         return Err(format!(
             "Catalog '{}.lrcat' became locked during preparation. Ensure Lightroom is closed.",
             catalog_stem
         ));
     }
+
+    check_cancelled(cancel_flag)?;
 
     let hashing_writer = HashingWriter::new(local_file);
     let mut zstd_encoder = zstd::stream::Encoder::new(hashing_writer, compression_level)
@@ -306,14 +598,29 @@ where
         .unwrap_or(2);
     let _ = zstd_encoder.multithread(workers);
 
-    let mut tar_builder = tar::Builder::new(zstd_encoder);
+    let progress_writer = ProgressWriter::new(
+        zstd_encoder,
+        uncompressed_bytes,
+        cancel_flag,
+        |bytes, total, rate| {
+            progress_callback(ProgressEvent {
+                phase: "Compressing".to_string(),
+                bytes_processed: if total > 0 { bytes.min(total) } else { bytes },
+                total_bytes: total,
+                rate_mb_s: rate,
+                message: format!("Compressing Zstandard archive (level {})...", compression_level),
+            });
+        },
+    );
+
+    let mut tar_builder = tar::Builder::new(progress_writer);
 
     // Append staged .lrcat
     {
         let mut f = File::open(&staged_lrcat).map_err(|e| e.to_string())?;
         tar_builder
             .append_file(format!("catalog/{}.lrcat", catalog_stem), &mut f)
-            .map_err(|e| format!("Failed to pack .lrcat: {}", e))?;
+            .map_err(|e| map_io_err("Failed to pack .lrcat", e))?;
     }
 
     // Append .lrcat-data if present
@@ -321,12 +628,12 @@ where
         if lrcat_data_path.is_dir() {
             tar_builder
                 .append_dir_all(format!("catalog/{}.lrcat-data", catalog_stem), &lrcat_data_path)
-                .map_err(|e| format!("Failed to pack .lrcat-data directory: {}", e))?;
+                .map_err(|e| map_io_err("Failed to pack .lrcat-data directory", e))?;
         } else if staged_lrcat_data.exists() {
             let mut f = File::open(&staged_lrcat_data).map_err(|e| e.to_string())?;
             tar_builder
                 .append_file(format!("catalog/{}.lrcat-data", catalog_stem), &mut f)
-                .map_err(|e| format!("Failed to pack .lrcat-data: {}", e))?;
+                .map_err(|e| map_io_err("Failed to pack .lrcat-data", e))?;
         }
     }
 
@@ -334,17 +641,19 @@ where
     if has_presets {
         tar_builder
             .append_dir_all("settings", &presets_dir)
-            .map_err(|e| format!("Failed to pack Lightroom Settings: {}", e))?;
+            .map_err(|e| map_io_err("Failed to pack Lightroom Settings", e))?;
     }
 
-    // Finish tar and flush zstd encoder
-    let zstd_encoder = tar_builder
+    // Finish tar, emit final progress, and flush zstd encoder
+    let progress_writer = tar_builder
         .into_inner()
-        .map_err(|e| format!("Failed to finish tar archive: {}", e))?;
+        .map_err(|e| map_io_err("Failed to finish tar archive", e))?;
+
+    let zstd_encoder = progress_writer.into_inner();
 
     let hashing_writer = zstd_encoder
         .finish()
-        .map_err(|e| format!("Failed to finalize zstd stream: {}", e))?;
+        .map_err(|e| map_io_err("Failed to finalize zstd stream", e))?;
 
     let (mut local_file, blake3_digest, compressed_bytes) = hashing_writer.finalize();
 
@@ -356,16 +665,14 @@ where
 
     drop(local_file);
 
+    check_cancelled(cancel_flag)?;
+
     // Verify process state and detect any mid-stream mutations to .lrcat-data directory
     if enforce_process_check && is_lightroom_running() {
-        let _ = fs::remove_dir_all(&temp_staging_dir);
-        let _ = fs::remove_file(&local_backup_tmp_path);
         return Err("Adobe Lightroom was launched while writing the backup archive. Backup aborted to prevent corrupted snapshot.".to_string());
     }
 
     if is_catalog_locked(catalog_dir, &catalog_stem) {
-        let _ = fs::remove_dir_all(&temp_staging_dir);
-        let _ = fs::remove_file(&local_backup_tmp_path);
         return Err(format!(
             "Catalog '{}.lrcat' became locked during backup. Backup aborted.",
             catalog_stem
@@ -377,8 +684,6 @@ where
             match fs::metadata(f_path) {
                 Ok(current_meta) => {
                     if current_meta.len() != *orig_len || current_meta.modified().ok() != *orig_mod {
-                        let _ = fs::remove_dir_all(&temp_staging_dir);
-                        let _ = fs::remove_file(&local_backup_tmp_path);
                         return Err(format!(
                             "Data file {:?} was modified during backup stream. Backup aborted to prevent corrupted data.",
                             f_path.file_name().unwrap_or_default()
@@ -386,8 +691,6 @@ where
                     }
                 }
                 Err(_) => {
-                    let _ = fs::remove_dir_all(&temp_staging_dir);
-                    let _ = fs::remove_file(&local_backup_tmp_path);
                     return Err(format!(
                         "Data file {:?} disappeared during backup stream. Backup aborted.",
                         f_path.file_name().unwrap_or_default()
@@ -398,17 +701,15 @@ where
     }
 
     // Clean up temporary staging files
-    drop(_staging_guard);
+    drop(staging_guard);
 
     // Atomic rename of local archive
     fs::rename(&local_backup_tmp_path, &local_backup_final_path)
         .map_err(|e| format!("Failed to promote local archive: {}", e))?;
     local_tmp_guard.disarm();
 
-    // Write external sidecar checksum
-    let sidecar_content = format!("{}  {}\n", blake3_digest, backup_filename);
-    fs::write(&local_sidecar_final_path, sidecar_content)
-        .map_err(|e| format!("Failed to write local BLAKE3 sidecar: {}", e))?;
+    // Write external sidecar checksum atomically
+    write_sidecar_atomic(&local_sidecar_final_path, &blake3_digest, &backup_filename)?;
 
     progress_callback(ProgressEvent {
         phase: "LocalComplete".to_string(),
@@ -424,88 +725,32 @@ where
     let mut warning_message: Option<String> = None;
 
     if replicate_to_nas {
-        progress_callback(ProgressEvent {
-            phase: "ReplicatingToNAS".to_string(),
-            bytes_processed: 0,
-            total_bytes: compressed_bytes,
-            rate_mb_s: 0.0,
-            message: format!("Replicating archive to NAS ({:?})...", nas_target_root),
-        });
-
+        check_cancelled(cancel_flag)?;
         let nas_catalog_dir = Path::new(nas_target_root).join(&catalog_stem);
-        match fs::create_dir_all(&nas_catalog_dir) {
-            Ok(_) => {
-                let nas_tmp_path = nas_catalog_dir.join(format!(".tmp_{}.tar.zst", uuid_v4()));
-                let mut nas_tmp_guard = AutoCleanPath::file(nas_tmp_path.clone());
-                let nas_final_path = nas_catalog_dir.join(&backup_filename);
-                let nas_sidecar_final_path = nas_catalog_dir.join(&sidecar_filename);
-
-                let copy_result = (|| -> Result<(), std::io::Error> {
-                    // Copy archive file with high-throughput 256KB buffered stream
-                    let mut src_file = std::io::BufReader::with_capacity(256 * 1024, File::open(&local_backup_final_path)?);
-                    let mut dest_file = std::io::BufWriter::with_capacity(256 * 1024, File::create(&nas_tmp_path)?);
-                    let mut buf = vec![0u8; 256 * 1024];
-                    loop {
-                        let n = src_file.read(&mut buf)?;
-                        if n == 0 {
-                            break;
-                        }
-                        dest_file.write_all(&buf[..n])?;
-                    }
-                    dest_file.flush()?;
-                    let inner_file = dest_file.into_inner()?;
-                    inner_file.sync_all()?;
-                    drop(inner_file);
-
-                    // Re-read and hash the copied file on the NAS to verify network transit integrity
-                    let verify_nas_file = File::open(&nas_tmp_path)?;
-                    let mut verify_reader = std::io::BufReader::with_capacity(256 * 1024, verify_nas_file);
-                    let mut nas_hasher = blake3::Hasher::new();
-                    loop {
-                        let n = verify_reader.read(&mut buf)?;
-                        if n == 0 {
-                            break;
-                        }
-                        nas_hasher.update(&buf[..n]);
-                    }
-                    let nas_digest = nas_hasher.finalize().to_hex().to_string();
-                    if nas_digest != blake3_digest {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidData,
-                            format!(
-                                "NAS copy BLAKE3 checksum mismatch (network bit rot or partial copy). Expected: {}, Got: {}",
-                                blake3_digest, nas_digest
-                            ),
-                        ));
-                    }
-                    drop(verify_reader);
-
-                    fs::rename(&nas_tmp_path, &nas_final_path)?;
-                    nas_tmp_guard.disarm();
-
-                    // Copy sidecar
-                    let sidecar_data = format!("{}  {}\n", blake3_digest, backup_filename);
-                    fs::write(&nas_sidecar_final_path, sidecar_data)?;
-                    Ok(())
-                })();
-
-                match copy_result {
-                    Ok(_) => {
-                        nas_replicated = true;
-                        nas_backup_path = Some(nas_final_path.to_string_lossy().to_string());
-                    }
-                    Err(e) => {
-                        warning_message = Some(format!(
-                            "Local backup succeeded, but NAS replication failed: {}. Ensure NAS share is accessible.",
-                            e
-                        ));
-                    }
-                }
+        match replicate_archive_to_nas(
+            &local_backup_final_path,
+            Some(&blake3_digest),
+            &nas_catalog_dir,
+            cancel_flag,
+            &progress_callback,
+        ) {
+            Ok(rep) => {
+                nas_replicated = true;
+                nas_backup_path = Some(rep.nas_archive_path);
+            }
+            Err(e) if e == OPERATION_CANCELLED => {
+                return Err(OPERATION_CANCELLED.to_string());
             }
             Err(e) => {
+                tracing::warn!(
+                    catalog = %catalog_stem,
+                    nas_dir = %nas_catalog_dir.display(),
+                    error = %e,
+                    "Local snapshot succeeded but NAS replication failed"
+                );
                 warning_message = Some(format!(
-                    "Local backup succeeded, but NAS target path {:?} was unreachable ({}). Replication deferred.",
-                    nas_catalog_dir, e
+                    "Local backup succeeded, but NAS replication failed: {}. Ensure NAS share is accessible.",
+                    e
                 ));
             }
         }

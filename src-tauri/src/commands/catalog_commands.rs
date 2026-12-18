@@ -32,9 +32,25 @@ pub async fn check_environment(custom_nas_path: Option<String>) -> Result<Enviro
 
         // Calculate available disk spaces
         let local_path = Path::new(&scan_root);
-        let local_free_space = get_available_space(local_path).unwrap_or(50 * 1024 * 1024 * 1024); // default fallback
+        let local_free_space = match get_available_space(local_path) {
+            Some(bytes) => bytes,
+            None => {
+                tracing::warn!(
+                    path = %local_path.display(),
+                    "Failed to query local disk free space; falling back to 50 GiB default"
+                );
+                50 * 1024 * 1024 * 1024
+            }
+        };
         let nas_free_space = if nas_reachable {
-            get_available_space(nas_path)
+            let space = get_available_space(nas_path);
+            if space.is_none() {
+                tracing::warn!(
+                    path = %nas_path.display(),
+                    "Failed to query NAS disk free space"
+                );
+            }
+            space
         } else {
             None
         };
@@ -58,7 +74,39 @@ pub fn get_settings() -> Result<AppSettings, String> {
 
 #[tauri::command]
 pub fn update_settings(settings: AppSettings) -> Result<(), String> {
+    tracing::info!(
+        scan_root = %settings.scan_root,
+        nas_target_path = %settings.nas_target_path,
+        retention_count = settings.retention_count,
+        zstd_level = settings.zstd_compression_level,
+        machine_name = %settings.machine_name,
+        "Updating application settings"
+    );
     save_settings(&settings)
+}
+
+#[tauri::command]
+pub fn get_logs_dir() -> Result<String, String> {
+    let dir = crate::core::logging::get_logs_dir();
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn open_logs_folder() -> Result<(), String> {
+    let dir = crate::core::logging::get_logs_dir();
+    tracing::info!(logs_dir = %dir.display(), "Opening logs folder in Explorer");
+    crate::core::logging::open_logs_folder_in_explorer(&dir)
+}
+
+#[tauri::command]
+pub async fn get_recent_logs(max_lines: Option<usize>) -> Result<Vec<String>, String> {
+    let limit = max_lines.unwrap_or(150).min(1000);
+    tokio::task::spawn_blocking(move || {
+        let dir = crate::core::logging::get_logs_dir();
+        crate::core::logging::read_recent_logs(&dir, limit)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 pub fn normalize_windows_path(p: &str) -> String {

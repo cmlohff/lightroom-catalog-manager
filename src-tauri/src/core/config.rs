@@ -15,26 +15,56 @@ pub fn get_config_path() -> PathBuf {
 pub fn load_settings() -> AppSettings {
     let path = get_config_path();
     if path.exists() {
-        if let Ok(content) = fs::read_to_string(&path) {
-            if let Ok(mut settings) = serde_json::from_str::<AppSettings>(&content) {
-                let mut mutated = false;
-                if settings.machine_id.trim().is_empty() {
-                    settings.machine_id = uuid::Uuid::new_v4().to_string();
-                    mutated = true;
+        match fs::read_to_string(&path) {
+            Ok(content) => match serde_json::from_str::<AppSettings>(&content) {
+                Ok(mut settings) => {
+                    let mut mutated = false;
+                    if settings.machine_id.trim().is_empty() {
+                        settings.machine_id = uuid::Uuid::new_v4().to_string();
+                        mutated = true;
+                    }
+                    if settings.machine_name.trim().is_empty() {
+                        settings.machine_name = default_machine_name();
+                        mutated = true;
+                    }
+                    if mutated {
+                        tracing::info!(
+                            machine_id = %settings.machine_id,
+                            machine_name = %settings.machine_name,
+                            "Migrated settings.json with generated machine identity"
+                        );
+                        if let Err(e) = save_settings(&settings) {
+                            tracing::warn!(error = %e, "Failed to persist migrated settings.json");
+                        }
+                    }
+                    return settings;
                 }
-                if settings.machine_name.trim().is_empty() {
-                    settings.machine_name = default_machine_name();
-                    mutated = true;
+                Err(e) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        error = %e,
+                        "Failed to parse settings.json; falling back to default settings"
+                    );
                 }
-                if mutated {
-                    let _ = save_settings(&settings);
-                }
-                return settings;
+            },
+            Err(e) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %e,
+                    "Failed to read settings.json; falling back to default settings"
+                );
             }
         }
+    } else {
+        tracing::info!(
+            path = %path.display(),
+            "settings.json not found; initializing default settings"
+        );
     }
     let default = AppSettings::default();
-    let _ = save_settings(&default);
+    if let Err(e) = save_settings(&default) {
+        tracing::warn!(error = %e, "Failed to save default settings.json");
+    }
     default
 }
 

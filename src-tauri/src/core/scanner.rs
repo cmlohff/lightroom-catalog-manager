@@ -201,9 +201,9 @@ pub fn scan_catalogs_in_root(
                             let has_local_presets = catalog_dir.join("Lightroom Settings").is_dir();
                             let is_locked = is_catalog_locked(catalog_dir, &catalog_stem);
 
-                            // Count local backups
+                            // Count local backups and track filenames for NAS sync comparison
                             let local_backups_dir = catalog_dir.join("Backups");
-                            let mut local_backup_count = 0;
+                            let mut local_backup_names: HashSet<String> = HashSet::new();
                             if local_backups_dir.exists() {
                                 clean_orphaned_tmp_files(&local_backups_dir);
                                 if let Ok(entries) = fs::read_dir(&local_backups_dir) {
@@ -211,16 +211,17 @@ pub fn scan_catalogs_in_root(
                                         if let Some(fname) = b.file_name().to_str() {
                                             if matches_catalog_backup_filename(fname, &catalog_stem)
                                             {
-                                                local_backup_count += 1;
+                                                local_backup_names.insert(fname.to_string());
                                             }
                                         }
                                     }
                                 }
                             }
+                            let local_backup_count = local_backup_names.len();
 
                             // Count NAS backups & inspect NAS Smart Previews bundle
                             let nas_catalog_dir = nas_target_root.join(&catalog_stem);
-                            let mut nas_backup_count = 0;
+                            let mut nas_backup_names: HashSet<String> = HashSet::new();
                             let mut nas_smart_previews_available = false;
                             let mut nas_smart_previews_size_bytes = 0;
 
@@ -231,7 +232,7 @@ pub fn scan_catalogs_in_root(
                                         if let Some(fname) = b.file_name().to_str() {
                                             if matches_catalog_backup_filename(fname, &catalog_stem)
                                             {
-                                                nas_backup_count += 1;
+                                                nas_backup_names.insert(fname.to_string());
                                             }
                                         }
                                     }
@@ -244,6 +245,15 @@ pub fn scan_catalogs_in_root(
                                         fs::metadata(&nas_sp_path).map(|m| m.len()).unwrap_or(0);
                                 }
                             }
+                            let nas_backup_count = nas_backup_names.len();
+                            let pending_nas_push_count = if nas_reachable {
+                                local_backup_names
+                                    .iter()
+                                    .filter(|fname| !nas_backup_names.contains(*fname))
+                                    .count()
+                            } else {
+                                0
+                            };
 
                             let checkout_status = compute_checkout_status(
                                 Some(catalog_dir),
@@ -279,6 +289,7 @@ pub fn scan_catalogs_in_root(
                                 is_locked,
                                 local_backup_count,
                                 nas_backup_count,
+                                pending_nas_push_count,
                                 quarantined_files_exist,
                                 last_modified: last_mod_dt,
                                 checkout_status,
@@ -362,6 +373,7 @@ pub fn scan_catalogs_in_root(
                     is_locked: false,
                     local_backup_count: 0,
                     nas_backup_count,
+                    pending_nas_push_count: 0,
                     quarantined_files_exist: false,
                     last_modified,
                     checkout_status,

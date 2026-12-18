@@ -1,54 +1,17 @@
-use crate::core::AutoCleanPath;
 use crate::core::integrity::{
     is_sqlite_database, verify_database_integrity, verify_rocksdb_structure,
 };
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
+use crate::core::progress::{check_cancelled, map_io_err, ProgressReader};
+use crate::core::AutoCleanPath;
 use crate::models::{ProgressEvent, RestoreReport};
 use chrono::Local;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::sync::atomic::AtomicBool;
 
-struct ProgressReader<R: Read, F: FnMut(u64, f32)> {
-    inner: R,
-    bytes_read: u64,
-    start_time: Instant,
-    last_update: Instant,
-    on_progress: F,
-}
-
-impl<R: Read, F: FnMut(u64, f32)> ProgressReader<R, F> {
-    fn new(inner: R, on_progress: F) -> Self {
-        let now = Instant::now();
-        Self {
-            inner,
-            bytes_read: 0,
-            start_time: now,
-            last_update: now,
-            on_progress,
-        }
-    }
-}
-
-impl<R: Read, F: FnMut(u64, f32)> Read for ProgressReader<R, F> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        self.bytes_read += n as u64;
-        let now = Instant::now();
-        if now.duration_since(self.last_update).as_millis() >= 100 {
-            self.last_update = now;
-            let elapsed_sec = self.start_time.elapsed().as_secs_f32();
-            let rate_mb_s = if elapsed_sec > 0.05 {
-                (self.bytes_read as f32 / (1024.0 * 1024.0)) / elapsed_sec
-            } else {
-                0.0
-            };
-            (self.on_progress)(self.bytes_read, rate_mb_s);
-        }
-        Ok(n)
-    }
-}
+const STREAM_BUF_SIZE: usize = 1024 * 1024;
 
 pub fn execute_restore<F>(
     backup_file_path_str: &str,
@@ -60,6 +23,29 @@ pub fn execute_restore<F>(
 where
     F: Fn(ProgressEvent),
 {
+    let cancel_flag = AtomicBool::new(false);
+    execute_restore_cancellable(
+        backup_file_path_str,
+        catalog_dir_str,
+        catalog_name,
+        enforce_process_check,
+        &cancel_flag,
+        progress_callback,
+    )
+}
+
+pub fn execute_restore_cancellable<F>(
+    backup_file_path_str: &str,
+    catalog_dir_str: &str,
+    catalog_name: Option<&str>,
+    enforce_process_check: bool,
+    cancel_flag: &AtomicBool,
+    progress_callback: F,
+) -> Result<RestoreReport, String>
+where
+    F: Fn(ProgressEvent),
+{
+    check_cancelled(cancel_flag)?;
     let backup_path = Path::new(backup_file_path_str);
     if !backup_path.exists() {
         return Err(format!("Backup archive does not exist: {:?}", backup_path));
@@ -120,15 +106,18 @@ where
     }
 
     // 2. Archive BLAKE3 Verification (transparently record whether sidecar verification ran)
+    let total_archive_bytes = fs::metadata(backup_path).map(|m| m.len()).unwrap_or(0);
     let sidecar_path = PathBuf::from(format!("{}.blake3", backup_file_path_str));
     let mut blake3_verified = false;
     let mut restore_warning: Option<String> = None;
+
+    check_cancelled(cancel_flag)?;
 
     if sidecar_path.exists() {
         progress_callback(ProgressEvent {
             phase: "VerifyingArchive".to_string(),
             bytes_processed: 0,
-            total_bytes: 0,
+            total_bytes: total_archive_bytes,
             rate_mb_s: 0.0,
             message: "Verifying backup archive checksum against BLAKE3 sidecar...".to_string(),
         });
@@ -153,10 +142,26 @@ where
 
         let mut hasher = blake3::Hasher::new();
         let f = File::open(backup_path).map_err(|e| e.to_string())?;
-        let mut reader = std::io::BufReader::with_capacity(256 * 1024, f);
-        let mut buf = vec![0u8; 256 * 1024];
+        let mut reader = ProgressReader::new(
+            f,
+            total_archive_bytes,
+            cancel_flag,
+            |bytes_read, total_bytes, rate_mb_s| {
+                progress_callback(ProgressEvent {
+                    phase: "VerifyingArchive".to_string(),
+                    bytes_processed: bytes_read,
+                    total_bytes,
+                    rate_mb_s,
+                    message: "Verifying backup archive checksum against BLAKE3 sidecar..."
+                        .to_string(),
+                });
+            },
+        );
+        let mut buf = vec![0u8; STREAM_BUF_SIZE];
         loop {
-            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| map_io_err("Failed reading backup archive for BLAKE3 check", e))?;
             if n == 0 {
                 break;
             }
@@ -177,8 +182,9 @@ where
         );
     }
 
+    check_cancelled(cancel_flag)?;
+
     // 3. Staging Extraction with Real-time Progress Tracking
-    let total_archive_bytes = fs::metadata(backup_path).map(|m| m.len()).unwrap_or(0);
     let temp_staging_dir = catalog_dir.join(format!(".tmp_restore_{}", uuid_v4()));
     fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
     let _staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
@@ -196,27 +202,32 @@ where
             .map_err(|e| format!("Failed to open backup file: {}", e))?;
         let buf_reader = std::io::BufReader::with_capacity(256 * 1024, archive_file);
 
-        let progress_reader = ProgressReader::new(buf_reader, |bytes_read, rate_mb_s| {
-            progress_callback(ProgressEvent {
-                phase: "Extracting".to_string(),
-                bytes_processed: bytes_read,
-                total_bytes: total_archive_bytes,
-                rate_mb_s,
-                message: format!(
-                    "Decompressing and unpacking archive ({:.1} MB / {:.1} MB)...",
-                    bytes_read as f32 / (1024.0 * 1024.0),
-                    total_archive_bytes as f32 / (1024.0 * 1024.0)
-                ),
-            });
-        });
+        let progress_reader = ProgressReader::new(
+            buf_reader,
+            total_archive_bytes,
+            cancel_flag,
+            |bytes_read, total_bytes, rate_mb_s| {
+                progress_callback(ProgressEvent {
+                    phase: "Extracting".to_string(),
+                    bytes_processed: bytes_read,
+                    total_bytes,
+                    rate_mb_s,
+                    message: format!(
+                        "Decompressing and unpacking archive ({:.1} MB / {:.1} MB)...",
+                        bytes_read as f32 / (1024.0 * 1024.0),
+                        total_bytes as f32 / (1024.0 * 1024.0)
+                    ),
+                });
+            },
+        );
 
         let zstd_decoder = zstd::stream::Decoder::new(progress_reader)
-            .map_err(|e| format!("Failed to initialize zstd decoder: {}", e))?;
+            .map_err(|e| map_io_err("Failed to initialize zstd decoder", e))?;
         let mut tar_archive = tar::Archive::new(zstd_decoder);
 
         tar_archive
             .unpack(&temp_staging_dir)
-            .map_err(|e| format!("Failed to extract tar archive: {}", e))?;
+            .map_err(|e| map_io_err("Failed to extract tar archive", e))?;
 
         let mut extracted_files = Vec::new();
         let catalog_staging = temp_staging_dir.join("catalog");
@@ -233,9 +244,14 @@ where
         Ok(files) => files,
         Err(e) => {
             let _ = fs::remove_dir_all(&temp_staging_dir);
+            if e == crate::core::progress::OPERATION_CANCELLED {
+                return Err(e);
+            }
             return Err(format!("Extraction failed: {}", e));
         }
     };
+
+    check_cancelled(cancel_flag)?;
 
     // 4. Verify SQLite Integrity & RocksDB Structure on Staged Files
     progress_callback(ProgressEvent {
@@ -307,6 +323,11 @@ where
             ));
         }
     }
+
+    // Last safe cancellation check BEFORE live quarantine & promotion begins.
+    // Once Step 5 starts, cancellation is intentionally ignored so a live catalog can never
+    // be left in a half-restored state.
+    check_cancelled(cancel_flag)?;
 
     // Check process and lock state immediately before Step 5 (quarantine & live file promotion)
     if enforce_process_check && is_lightroom_running() {

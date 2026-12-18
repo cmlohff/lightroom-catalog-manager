@@ -1,11 +1,12 @@
 use crate::commands::catalog_commands::normalize_windows_path;
-use crate::core::archiver::execute_snapshot;
+use crate::core::archiver::execute_snapshot_cancellable;
 use crate::core::checkout::{
-    bundle_smart_previews, check_checkin_conflicts as core_check_checkin_conflicts,
-    ensure_not_checked_out_elsewhere, execute_checkin, execute_checkout, execute_pull_checkin,
-    force_release_lease as core_force_release_lease,
+    bundle_smart_previews_cancellable, check_checkin_conflicts as core_check_checkin_conflicts,
+    ensure_not_checked_out_elsewhere, execute_checkin_cancellable, execute_checkout_cancellable,
+    execute_pull_checkin_cancellable, force_release_lease as core_force_release_lease,
 };
 use crate::core::config::load_settings;
+use crate::core::progress::{OperationRegistry, OPERATION_CANCELLED};
 use crate::core::retention::{evaluate_directory_retention, prune_backup_files};
 use crate::models::{
     CheckinConflictReport, CheckinReport, CheckinRequest, CheckoutReport, CheckoutRequest,
@@ -14,11 +15,13 @@ use crate::models::{
 };
 use std::path::{Path, PathBuf};
 use tauri::ipc::Channel;
+use tauri::State;
 
 #[tauri::command]
 pub async fn prepare_travel_bundle(
     request: PrepareTravelBundleRequest,
     on_progress: Channel<ProgressEvent>,
+    registry: State<'_, OperationRegistry>,
 ) -> Result<PrepareTravelBundleReport, String> {
     let settings = load_settings();
     let raw_nas_target = request
@@ -27,8 +30,21 @@ pub async fn prepare_travel_bundle(
     let nas_target = normalize_windows_path(&raw_nas_target);
     let level = settings.zstd_compression_level;
     let machine_id = settings.machine_id.clone();
+    let op_id = request
+        .operation_id
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let (cancel_flag, op_guard) = registry.register(&op_id);
+
+    tracing::info!(
+        operation_id = %op_id,
+        catalog_dir = %request.catalog_dir,
+        include_smart_previews = request.include_smart_previews,
+        "Starting travel bundle preparation"
+    );
 
     tokio::task::spawn_blocking(move || {
+        let _op_guard = op_guard;
         if let Some(stem) = crate::commands::backup_commands::resolve_catalog_stem_for_guard(
             &request.catalog_dir,
             request.catalog_name.as_deref(),
@@ -36,17 +52,26 @@ pub async fn prepare_travel_bundle(
             ensure_not_checked_out_elsewhere(Path::new(&nas_target), &stem, &machine_id)?;
         }
 
-        let snapshot = execute_snapshot(
+        let snapshot = execute_snapshot_cancellable(
             &request.catalog_dir,
             request.catalog_name.as_deref(),
             true,
             &nas_target,
             level,
             true,
+            &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);
             },
-        )?;
+        )
+        .map_err(|e| {
+            if e == OPERATION_CANCELLED {
+                tracing::warn!(operation_id = %op_id, "Travel bundle cancelled during snapshot");
+            } else {
+                tracing::error!(operation_id = %op_id, error = %e, "Travel bundle snapshot failed");
+            }
+            e
+        })?;
 
         let mut smart_previews_bundled = false;
         let mut smart_previews_report = None;
@@ -55,14 +80,23 @@ pub async fn prepare_travel_bundle(
         if request.include_smart_previews {
             if snapshot.nas_replicated {
                 let nas_catalog_dir = Path::new(&nas_target).join(&snapshot.catalog_name);
-                let sp_res = bundle_smart_previews(
+                let sp_res = bundle_smart_previews_cancellable(
                     Path::new(&request.catalog_dir),
                     &snapshot.catalog_name,
                     &nas_catalog_dir,
+                    &cancel_flag,
                     |ev| {
                         let _ = on_progress.send(ev);
                     },
-                )?;
+                )
+                .map_err(|e| {
+                    if e == OPERATION_CANCELLED {
+                        tracing::warn!(operation_id = %op_id, "Travel bundle cancelled during Smart Previews");
+                    } else {
+                        tracing::error!(operation_id = %op_id, error = %e, "Smart Previews bundling failed");
+                    }
+                    e
+                })?;
                 smart_previews_bundled = true;
                 smart_previews_report = Some(sp_res);
             } else {
@@ -117,6 +151,13 @@ pub async fn prepare_travel_bundle(
             },
         });
 
+        tracing::info!(
+            operation_id = %op_id,
+            catalog = %snapshot.catalog_name,
+            smart_previews_bundled = smart_previews_bundled,
+            "Travel bundle preparation completed"
+        );
+
         Ok(PrepareTravelBundleReport {
             snapshot,
             smart_previews_bundled,
@@ -132,6 +173,7 @@ pub async fn prepare_travel_bundle(
 pub async fn checkout_catalog(
     request: CheckoutRequest,
     on_progress: Channel<ProgressEvent>,
+    registry: State<'_, OperationRegistry>,
 ) -> Result<CheckoutReport, String> {
     let settings = load_settings();
     let nas_target = normalize_windows_path(&settings.nas_target_path);
@@ -146,9 +188,23 @@ pub async fn checkout_catalog(
                 .to_string_lossy()
                 .to_string()
         });
+    let op_id = request
+        .operation_id
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let (cancel_flag, op_guard) = registry.register(&op_id);
+
+    tracing::info!(
+        operation_id = %op_id,
+        catalog = %request.catalog_name,
+        local_dir = %local_catalog_dir,
+        include_smart_previews = request.include_smart_previews,
+        "Starting catalog checkout"
+    );
 
     tokio::task::spawn_blocking(move || {
-        let report = execute_checkout(
+        let _op_guard = op_guard;
+        let result = execute_checkout_cancellable(
             &request.catalog_name,
             &local_catalog_dir,
             &nas_target,
@@ -157,12 +213,31 @@ pub async fn checkout_catalog(
             request.include_smart_previews,
             request.note.as_deref(),
             true,
+            &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);
             },
-        )?;
-        crate::core::scanner::clear_dir_size_cache();
-        Ok(report)
+        );
+
+        match &result {
+            Ok(rep) => {
+                tracing::info!(
+                    operation_id = %op_id,
+                    catalog = %rep.catalog_name,
+                    lease_id = %rep.lease.lease_id,
+                    smart_previews_extracted = rep.smart_previews_extracted,
+                    "Catalog checkout completed"
+                );
+                crate::core::scanner::clear_dir_size_cache();
+            }
+            Err(e) if e == OPERATION_CANCELLED => {
+                tracing::warn!(operation_id = %op_id, catalog = %request.catalog_name, "Catalog checkout cancelled by user");
+            }
+            Err(e) => {
+                tracing::error!(operation_id = %op_id, catalog = %request.catalog_name, error = %e, "Catalog checkout failed");
+            }
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -185,12 +260,26 @@ pub async fn check_checkin_conflicts(catalog_name: String) -> Result<CheckinConf
 pub async fn checkin_catalog(
     request: CheckinRequest,
     on_progress: Channel<ProgressEvent>,
+    registry: State<'_, OperationRegistry>,
 ) -> Result<CheckinReport, String> {
     let settings = load_settings();
     let nas_target = normalize_windows_path(&settings.nas_target_path);
+    let op_id = request
+        .operation_id
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let (cancel_flag, op_guard) = registry.register(&op_id);
+
+    tracing::info!(
+        operation_id = %op_id,
+        catalog = %request.catalog_name,
+        force_overwrite = request.force_overwrite,
+        "Starting catalog check-in"
+    );
 
     tokio::task::spawn_blocking(move || {
-        let report = execute_checkin(
+        let _op_guard = op_guard;
+        let report = match execute_checkin_cancellable(
             &request.catalog_dir,
             &request.catalog_name,
             &nas_target,
@@ -199,10 +288,29 @@ pub async fn checkin_catalog(
             settings.zstd_compression_level,
             request.force_overwrite,
             true,
+            &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);
             },
-        )?;
+        ) {
+            Ok(rep) => {
+                tracing::info!(
+                    operation_id = %op_id,
+                    catalog = %rep.catalog_name,
+                    blake3 = %rep.last_checkin.checkin_backup_blake3,
+                    "Catalog check-in completed"
+                );
+                rep
+            }
+            Err(e) if e == OPERATION_CANCELLED => {
+                tracing::warn!(operation_id = %op_id, catalog = %request.catalog_name, "Catalog check-in cancelled by user");
+                return Err(e);
+            }
+            Err(e) => {
+                tracing::error!(operation_id = %op_id, catalog = %request.catalog_name, error = %e, "Catalog check-in failed");
+                return Err(e);
+            }
+        };
 
         crate::core::scanner::clear_dir_size_cache();
 
@@ -242,22 +350,52 @@ pub async fn checkin_catalog(
 pub async fn pull_checkin(
     request: PullCheckinRequest,
     on_progress: Channel<ProgressEvent>,
+    registry: State<'_, OperationRegistry>,
 ) -> Result<PullCheckinReport, String> {
     let settings = load_settings();
     let nas_target = normalize_windows_path(&settings.nas_target_path);
+    let op_id = request
+        .operation_id
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let (cancel_flag, op_guard) = registry.register(&op_id);
+
+    tracing::info!(
+        operation_id = %op_id,
+        catalog = %request.catalog_name,
+        "Starting pull of latest check-in"
+    );
 
     tokio::task::spawn_blocking(move || {
-        let report = execute_pull_checkin(
+        let _op_guard = op_guard;
+        let result = execute_pull_checkin_cancellable(
             &request.catalog_dir,
             &request.catalog_name,
             &nas_target,
             true,
+            &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);
             },
-        )?;
-        crate::core::scanner::clear_dir_size_cache();
-        Ok(report)
+        );
+        match &result {
+            Ok(rep) => {
+                tracing::info!(
+                    operation_id = %op_id,
+                    catalog = %rep.catalog_name,
+                    blake3 = %rep.last_checkin.checkin_backup_blake3,
+                    "Pull check-in completed"
+                );
+                crate::core::scanner::clear_dir_size_cache();
+            }
+            Err(e) if e == OPERATION_CANCELLED => {
+                tracing::warn!(operation_id = %op_id, catalog = %request.catalog_name, "Pull check-in cancelled by user");
+            }
+            Err(e) => {
+                tracing::error!(operation_id = %op_id, catalog = %request.catalog_name, error = %e, "Pull check-in failed");
+            }
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -267,6 +405,8 @@ pub async fn pull_checkin(
 pub async fn force_release_lease(catalog_name: String) -> Result<(), String> {
     let settings = load_settings();
     let nas_target = normalize_windows_path(&settings.nas_target_path);
+
+    tracing::warn!(catalog = %catalog_name, "Force-releasing NAS checkout lease");
 
     tokio::task::spawn_blocking(move || {
         let nas_catalog_dir = Path::new(&nas_target).join(&catalog_name);

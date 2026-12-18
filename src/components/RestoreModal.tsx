@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   RotateCcw,
+  Ban,
   CheckCircle2,
   Clock,
   ShieldCheck,
@@ -31,9 +32,12 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
   const [loadingBackups, setLoadingBackups] = useState(true);
   const [selectedBackup, setSelectedBackup] = useState<string>("");
   const [running, setRunning] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<RestoreReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const operationIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (catalog) {
@@ -65,7 +69,12 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
 
   const handleStartRestore = async () => {
     if (!selectedBackup) return;
+    const opId = crypto.randomUUID();
+    operationIdRef.current = opId;
     setRunning(true);
+    setCancelling(false);
+    setCancelled(false);
+    setProgress(null);
     onRunningChange?.(true);
     setError(null);
     setReport(null);
@@ -73,6 +82,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
     try {
       const result = await api.restoreSnapshot(
         {
+          operation_id: opId,
           backup_file_path: selectedBackup,
           catalog_dir: catalog.catalog_dir,
           catalog_name: catalog.catalog_name,
@@ -84,10 +94,27 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
       setReport(result);
       onSuccess();
     } catch (err: any) {
-      setError(typeof err === "string" ? err : err.message || "Restoration failed");
+      const msg = typeof err === "string" ? err : err?.message || "Restoration failed";
+      if (msg === "OPERATION_CANCELLED") {
+        setCancelled(true);
+      } else {
+        setError(msg);
+      }
     } finally {
+      operationIdRef.current = null;
       setRunning(false);
+      setCancelling(false);
       onRunningChange?.(false);
+    }
+  };
+
+  const handleCancelOperation = async () => {
+    if (!operationIdRef.current || cancelling || progress?.phase === "Promoting") return;
+    setCancelling(true);
+    try {
+      await api.cancelOperation(operationIdRef.current);
+    } catch (e) {
+      console.error("Failed to cancel restore:", e);
     }
   };
 
@@ -125,7 +152,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
 
         {/* Body */}
         <div className="p-6 space-y-5">
-          {!report && !error && (
+          {!report && !error && !cancelled && (
             <>
               {/* Surgical Quarantine Safety Notice */}
               <div className="p-4 rounded-xl bg-brand-blue/10 border border-brand-blue/20 text-xs space-y-2">
@@ -190,22 +217,38 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
               {/* Progress Stepper & Bar */}
               {running && (
                 <div className="space-y-3 pt-2">
-                  <div className="flex justify-between text-xs text-gray-300">
-                    <span className="font-medium text-brand-blue flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 animate-spin" />
-                      {progress?.message || "Restoring catalog..."}
+                  <div className="flex justify-between items-center text-xs text-gray-300 gap-2">
+                    <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
+                      <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                      <span className="truncate">
+                        {cancelling
+                          ? "Cancelling and cleaning up staging files..."
+                          : progress?.message || "Restoring catalog..."}
+                      </span>
                     </span>
-                    {progress?.rate_mb_s ? (
-                      <span className="font-mono text-gray-400">{progress.rate_mb_s.toFixed(1)} MB/s</span>
-                    ) : null}
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-gray-400 flex-shrink-0">
+                      {progress && progress.total_bytes > 0 && (
+                        <span>
+                          {Math.min(
+                            100,
+                            Math.round((progress.bytes_processed / progress.total_bytes) * 100)
+                          )}
+                          % ({formatBytes(progress.bytes_processed)} /{" "}
+                          {formatBytes(progress.total_bytes)})
+                        </span>
+                      )}
+                      {progress && progress.rate_mb_s > 0.05 && (
+                        <span className="text-brand-blue">{progress.rate_mb_s.toFixed(1)} MB/s</span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="w-full h-2 rounded-full bg-surface-dark border border-surface-border overflow-hidden">
                     {progress && progress.total_bytes > 0 ? (
                       <div
-                        className="h-full bg-brand-blue transition-all duration-300 ease-out"
+                        className="h-full bg-brand-blue transition-all duration-150 ease-out"
                         style={{
-                          width: `${Math.min(100, Math.max(5, Math.round((progress.bytes_processed / progress.total_bytes) * 100)))}%`,
+                          width: `${Math.min(100, Math.max(2, Math.round((progress.bytes_processed / progress.total_bytes) * 100)))}%`,
                         }}
                       />
                     ) : (
@@ -280,6 +323,21 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
             </div>
           )}
 
+          {/* Cancelled Neutral Banner */}
+          {cancelled && (
+            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-gray-200 flex items-start space-x-3">
+              <Ban className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-semibold text-sm text-white">
+                  Cancelled — temporary files cleaned up
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Restoration was cancelled before modifying your live catalog files.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Error Message */}
           {error && (
             <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-white space-y-2">
@@ -294,29 +352,46 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
 
         {/* Footer */}
         <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end space-x-3">
-          {report || error ? (
+          {report || error || cancelled ? (
             <button
               onClick={onClose}
               className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-white text-xs font-semibold transition-colors"
             >
               Done
             </button>
+          ) : running ? (
+            <button
+              onClick={handleCancelOperation}
+              disabled={cancelling || progress?.phase === "Promoting"}
+              title={
+                progress?.phase === "Promoting"
+                  ? "Finalizing live catalog swap — cannot cancel safely"
+                  : "Cancel restoration and clean up staging files"
+              }
+              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-gray-200 hover:text-white text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
+            >
+              <Ban className="w-3.5 h-3.5 text-brand-alert" />
+              {progress?.phase === "Promoting"
+                ? "Finalizing..."
+                : cancelling
+                ? "Cancelling..."
+                : "Cancel"}
+            </button>
           ) : (
             <>
               <button
                 onClick={onClose}
-                disabled={running}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors disabled:opacity-50"
+                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-gray-300 text-xs font-medium transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleStartRestore}
-                disabled={running || !selectedBackup}
+                disabled={!selectedBackup}
                 className="px-5 py-2 rounded-lg bg-brand-blue hover:bg-brand-blue/90 text-white text-xs font-semibold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
               >
-                {running ? <Clock className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-                {running ? "Restoring..." : "Restore Selected Backup"}
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restore Selected Backup
               </button>
             </>
           )}
