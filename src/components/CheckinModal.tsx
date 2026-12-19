@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Ban,
+  Check,
   CheckCircle2,
-  Clock,
   CloudUpload,
+  Copy,
+  Loader2,
   ShieldAlert,
-  X,
 } from "lucide-react";
 import {
   CatalogInfo,
@@ -19,6 +20,21 @@ import {
 } from "../types";
 import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
+import { Label } from "./ui/label";
+import { Progress } from "./ui/progress";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import { toast } from "./ui/sonner";
 
 interface CheckinModalProps {
   catalog: CatalogInfo | null;
@@ -42,6 +58,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   const [preflightError, setPreflightError] = useState<string | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [pushPresets, setPushPresets] = useState(false);
+  const [copiedHash, setCopiedHash] = useState(false);
 
   const [running, setRunning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -78,6 +95,13 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   }, [catalog]);
 
   if (!catalog) return null;
+
+  const handleCopyHash = (hash: string) => {
+    navigator.clipboard.writeText(hash);
+    setCopiedHash(true);
+    toast.success("BLAKE3 hash copied");
+    setTimeout(() => setCopiedHash(false), 2000);
+  };
 
   const handleCheckin = async () => {
     const opId = crypto.randomUUID();
@@ -147,234 +171,257 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
     !preflightError &&
     (!conflict?.has_conflict || confirmOverwrite);
 
+  const progressPct =
+    progress && progress.total_bytes > 0
+      ? Math.min(100, Math.round((progress.bytes_processed / progress.total_bytes) * 100))
+      : null;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-brand-emerald/10 text-brand-emerald border border-brand-emerald/30">
-              <CloudUpload className="w-5 h-5" />
+    <Dialog
+      open={Boolean(catalog)}
+      onOpenChange={(open) => {
+        if (!open && !running) onClose();
+      }}
+    >
+      <DialogContent
+        showCloseButton={!running}
+        onInteractOutside={(e) => {
+          if (running) e.preventDefault();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (running) e.preventDefault();
+        }}
+        className="max-w-xl gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-xl"
+      >
+        <DialogHeader className="border-b border-border px-6 py-4 pr-12">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-positive text-positive-foreground">
+              <CloudUpload className="size-5" strokeWidth={1.75} />
             </div>
-            <div>
-              <h2 className="font-semibold text-base text-ink-primary">Check In Catalog to NAS</h2>
-              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
+            <div className="min-w-0">
+              <DialogTitle className="text-[15px] font-semibold">
+                Check In Catalog to NAS
+              </DialogTitle>
+              <DialogDescription className="truncate font-mono text-xs">
+                {catalog.catalog_name}
+              </DialogDescription>
             </div>
           </div>
-          {!running && (
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
-        </div>
+        </DialogHeader>
 
-        {/* Body */}
-        <div className="p-6 space-y-4 text-xs">
+        <div className="ui-scroll max-h-[72vh] space-y-4 overflow-y-auto px-6 py-5 text-xs">
           {!report && !error && !cancelled && (
             <>
-              <p className="text-sm text-ink-secondary">
-                Creates a verified snapshot, replicates it to the NAS with BLAKE3 verification, records
-                your check-in manifest for your Desktop, and releases the checkout lease.
+              <p className="text-sm text-muted-foreground">
+                Creates a verified snapshot, replicates it to the NAS with BLAKE3 verification,
+                records your check-in manifest, and releases the checkout lease.
               </p>
 
-              {/* Current Lease Details */}
               {lease && (
-                <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
-                  <div className="flex justify-between">
-                    <span className="text-ink-muted">Checked Out By:</span>
-                    <span className="text-ink-primary font-semibold">{lease.checked_out_by_name}</span>
+                <div className="space-y-1.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Checked Out By</span>
+                    <span className="font-semibold text-foreground">
+                      {lease.checked_out_by_name}
+                    </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-ink-muted">Checked Out At:</span>
-                    <span className="font-mono text-ink-secondary">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Checked Out At</span>
+                    <span className="font-mono text-foreground/90 tabular-nums">
                       {new Date(lease.checked_out_at).toLocaleString()}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-ink-muted">Base Backup:</span>
-                    <span className="font-mono text-ink-secondary">{lease.base_backup_filename}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Base Backup</span>
+                    <span className="truncate font-mono text-foreground/90">
+                      {lease.base_backup_filename}
+                    </span>
                   </div>
                   {lease.note && (
-                    <div className="flex justify-between">
-                      <span className="text-ink-muted">Trip Note:</span>
-                      <span className="text-brand-blue font-medium">{lease.note}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Trip Note</span>
+                      <span className="font-medium text-info-foreground">{lease.note}</span>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Pre-flight Divergence Check */}
               {checkingConflicts ? (
-                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-center gap-2 text-ink-secondary">
-                  <Clock className="w-4 h-4 animate-spin text-brand-blue" />
+                <div className="flex items-center gap-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3 text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" strokeWidth={1.75} />
                   <span>Running pre-flight NAS divergence check...</span>
                 </div>
               ) : preflightError ? (
-                <div className="p-3.5 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-brand-alert flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{preflightError}</span>
-                </div>
+                <Alert variant="destructive">
+                  <AlertTriangle className="size-4" strokeWidth={1.75} />
+                  <AlertDescription className="font-mono text-xs">
+                    {preflightError}
+                  </AlertDescription>
+                </Alert>
               ) : conflict?.has_conflict ? (
-                <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/40 space-y-3">
-                  <div className="flex items-start gap-2.5 text-brand-alert">
-                    <ShieldAlert className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                    <div>
-                      <h3 className="font-semibold text-sm text-ink-primary">
+                <Alert variant="destructive" className="block space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
+                    <div className="space-y-1">
+                      <AlertTitle className="text-xs font-semibold">
                         Conflict Detected: Newer NAS Backup(s) Found
-                      </h3>
-                      <p className="text-xs text-ink-secondary mt-1">
-                        One or more backups appeared on the NAS after your checkout base (
-                        <code className="font-mono">{conflict.base_backup_filename}</code>):
-                      </p>
-                      <ul className="mt-1.5 list-disc list-inside font-mono text-[11px] text-brand-amber space-y-0.5">
-                        {conflict.newer_nas_backups.map((b) => (
-                          <li key={b}>{b}</li>
-                        ))}
-                      </ul>
+                      </AlertTitle>
+                      <AlertDescription className="space-y-1.5 text-xs">
+                        <p>
+                          One or more backups appeared on the NAS after your checkout base (
+                          <code className="font-mono">{conflict.base_backup_filename}</code>):
+                        </p>
+                        <ul className="list-inside list-disc space-y-0.5 font-mono text-[11px]">
+                          {conflict.newer_nas_backups.map((b) => (
+                            <li key={b}>{b}</li>
+                          ))}
+                        </ul>
+                      </AlertDescription>
                     </div>
                   </div>
 
-                  <label className="flex items-start gap-2 pt-2 border-t border-brand-alert/30 cursor-pointer text-ink-primary">
-                    <input
-                      type="checkbox"
+                  <div className="flex items-start gap-2 border-t border-alert-foreground/20 pt-2.5">
+                    <Checkbox
+                      id="confirmOverwrite"
                       checked={confirmOverwrite}
                       disabled={running}
-                      onChange={(e) => setConfirmOverwrite(e.target.checked)}
-                      className="mt-0.5 rounded border-brand-alert text-brand-alert focus:ring-0"
+                      onCheckedChange={(checked) => setConfirmOverwrite(checked === true)}
+                      className="mt-0.5"
                     />
-                    <span className="text-xs">
-                      I understand another backup was created on the NAS and want to check in my local
-                      catalog as the newest version anyway.
-                    </span>
-                  </label>
-                </div>
+                    <Label
+                      htmlFor="confirmOverwrite"
+                      className="cursor-pointer text-xs font-normal leading-relaxed text-alert-foreground"
+                    >
+                      I understand another backup was created on the NAS and want to check in my
+                      local catalog as the newest version anyway.
+                    </Label>
+                  </div>
+                </Alert>
               ) : (
-                <div className="p-3 rounded-lg bg-brand-emerald/10 border border-brand-emerald/30 text-brand-emerald flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                  <span>No divergence conflicts detected on NAS. Ready to check in cleanly.</span>
-                </div>
+                <Alert variant="positive">
+                  <CheckCircle2 className="size-4" strokeWidth={1.75} />
+                  <AlertDescription className="text-xs">
+                    No divergence conflicts detected on NAS. Ready to check in cleanly.
+                  </AlertDescription>
+                </Alert>
               )}
 
-              {/* Global Presets Push Hook */}
               {showPushPresetsOption && (
-                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
-                  <input
-                    type="checkbox"
+                <div className="flex items-start gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
+                  <Checkbox
                     id="pushGlobalPresetsCheckin"
                     checked={pushPresets}
                     disabled={running}
-                    onChange={(e) => setPushPresets(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
+                    onCheckedChange={(checked) => setPushPresets(checked === true)}
+                    className="mt-0.5"
                   />
-                  <div className="flex-1">
-                    <label
+                  <div className="space-y-0.5">
+                    <Label
                       htmlFor="pushGlobalPresetsCheckin"
-                      className="font-semibold text-ink-primary cursor-pointer block"
+                      className="cursor-pointer text-xs font-semibold text-foreground"
                     >
                       Also push local Global Presets &amp; Profiles to NAS
-                    </label>
-                    <p className="text-[11px] text-ink-muted mt-0.5">
-                      Local preset changes were detected ({presetsStatus?.status}). Pushes an
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Local preset changes detected ({presetsStatus?.status}). Pushes an
                       integrity-verified snapshot right after catalog check-in completes.
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Progress */}
               {running && (
-                <div className="space-y-2 pt-2">
-                  <div className="flex justify-between items-center text-ink-secondary gap-2">
-                    <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
-                      <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                <div className="space-y-2 border-t border-border pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                      <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
                       <span className="truncate">
                         {cancelling
                           ? "Cancelling and cleaning up temporary files..."
                           : progress?.message || "Checking in catalog..."}
                       </span>
                     </span>
-                    <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted flex-shrink-0">
-                      {progress && progress.total_bytes > 0 && (
+                    <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {progressPct !== null && progress && (
                         <span>
-                          {Math.min(
-                            100,
-                            Math.round((progress.bytes_processed / progress.total_bytes) * 100)
-                          )}
-                          % ({formatBytes(progress.bytes_processed)} /{" "}
+                          {progressPct}% ({formatBytes(progress.bytes_processed)} /{" "}
                           {formatBytes(progress.total_bytes)})
                         </span>
                       )}
                       {progress && progress.rate_mb_s > 0.05 && (
-                        <span className="text-brand-emerald">
+                        <span className="text-positive-foreground">
                           {progress.rate_mb_s.toFixed(1)} MB/s
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-surface-dark border border-surface-border overflow-hidden">
-                    {progress && progress.total_bytes > 0 ? (
-                      <div
-                        className="h-full bg-brand-emerald transition-all duration-150 ease-out"
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            Math.max(
-                              2,
-                              Math.round((progress.bytes_processed / progress.total_bytes) * 100)
-                            )
-                          )}%`,
-                        }}
-                      />
-                    ) : (
-                      <div className="h-full bg-brand-emerald/75 animate-pulse w-full" />
-                    )}
-                  </div>
+                  {progressPct !== null ? (
+                    <Progress value={Math.max(2, progressPct)} className="h-2" />
+                  ) : (
+                    <Progress value={100} className="h-2 animate-pulse" />
+                  )}
                 </div>
               )}
             </>
           )}
 
-          {/* Success */}
           {report && (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-ink-primary flex items-start space-x-3">
-                <CheckCircle2 className="w-6 h-6 text-brand-emerald flex-shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-semibold text-sm">Check-In Complete</h3>
-                  <p className="text-xs text-ink-secondary mt-0.5">
-                    Catalog uploaded to NAS, BLAKE3 verified, and lease released. Your Desktop will now
-                    prompt to Pull Latest.
-                  </p>
-                </div>
-              </div>
+              <Alert variant="positive">
+                <CheckCircle2 className="size-4" strokeWidth={1.75} />
+                <AlertTitle className="text-sm font-semibold">Check-In Complete</AlertTitle>
+                <AlertDescription className="text-xs">
+                  Catalog uploaded to NAS, BLAKE3 verified, and lease released. Your Desktop will
+                  now prompt to Pull Latest.
+                </AlertDescription>
+              </Alert>
 
               {presetsWarning && (
-                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{presetsWarning}</span>
-                </div>
+                <Alert variant="warning">
+                  <AlertTriangle className="size-4" strokeWidth={1.75} />
+                  <AlertDescription className="text-xs">{presetsWarning}</AlertDescription>
+                </Alert>
               )}
 
-              <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="text-ink-muted">Check-In Archive:</span>
-                  <span className="font-mono text-ink-primary">
+              <div className="space-y-1.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Check-In Archive</span>
+                  <span className="truncate font-mono text-foreground">
                     {report.last_checkin.checkin_backup_filename}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-ink-muted">BLAKE3 Checksum:</span>
-                  <span className="font-mono text-brand-emerald">
-                    {report.last_checkin.checkin_backup_blake3.slice(0, 20)}...
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">BLAKE3 Checksum</span>
+                  <div className="flex items-center gap-1">
+                    <span
+                      className="font-mono text-positive-foreground"
+                      title={report.last_checkin.checkin_backup_blake3}
+                    >
+                      {report.last_checkin.checkin_backup_blake3.slice(0, 20)}...
+                    </span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Copy BLAKE3 checksum"
+                          onClick={() => handleCopyHash(report.last_checkin.checkin_backup_blake3)}
+                        >
+                          {copiedHash ? (
+                            <Check className="size-3.5 text-positive-foreground" strokeWidth={1.75} />
+                          ) : (
+                            <Copy className="size-3.5" strokeWidth={1.75} />
+                          )}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">Copy BLAKE3 checksum</TooltipContent>
+                    </Tooltip>
+                  </div>
                 </div>
                 {presetsPushReport && (
-                  <div className="flex justify-between">
-                    <span className="text-ink-muted">Global Presets:</span>
-                    <span className="font-mono text-brand-emerald">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Global Presets</span>
+                    <span className="font-mono text-positive-foreground tabular-nums">
                       {presetsPushReport.file_count} file(s) pushed
                     </span>
                   </div>
@@ -383,79 +430,66 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
             </div>
           )}
 
-          {/* Cancelled */}
           {cancelled && (
-            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-ink-secondary flex items-start space-x-3">
-              <Ban className="w-5 h-5 text-ink-muted flex-shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-semibold text-sm text-ink-primary">
-                  Cancelled — temporary files cleaned up
-                </h3>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Check-in was cancelled cleanly. Your checkout lease remains active on the NAS.
-                </p>
-              </div>
-            </div>
+            <Alert variant="muted">
+              <Ban className="size-4" strokeWidth={1.75} />
+              <AlertTitle className="text-sm font-semibold text-foreground">
+                Cancelled — temporary files cleaned up
+              </AlertTitle>
+              <AlertDescription className="text-xs">
+                Check-in was cancelled cleanly. Your checkout lease remains active on the NAS.
+              </AlertDescription>
+            </Alert>
           )}
 
-          {/* Error */}
           {error && (
-            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-ink-primary space-y-2">
-              <div className="flex items-center space-x-2 text-brand-alert">
-                <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-                <h3 className="font-semibold text-sm">Check-In Aborted</h3>
-              </div>
-              <p className="text-xs text-ink-secondary font-mono whitespace-pre-wrap">{error}</p>
-            </div>
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" strokeWidth={1.75} />
+              <AlertTitle className="text-sm font-semibold">Check-In Aborted</AlertTitle>
+              <AlertDescription className="font-mono text-xs whitespace-pre-wrap">
+                {error}
+              </AlertDescription>
+            </Alert>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end space-x-3">
+        <DialogFooter className="border-t border-border bg-muted/40 px-6 py-3.5">
           {report || error || cancelled ? (
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors"
-            >
+            <Button variant="outline" className="h-9" onClick={onClose}>
               Done
-            </button>
+            </Button>
           ) : running ? (
-            <button
+            <Button
+              variant="outline"
+              className="h-9"
               onClick={handleCancelOperation}
               disabled={cancelling || progress?.phase === "ReleasingLease"}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-ink-secondary hover:text-ink-primary text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
             >
-              <Ban className="w-3.5 h-3.5 text-brand-alert" />
+              <Ban className="size-4 text-destructive" strokeWidth={1.75} />
               {progress?.phase === "ReleasingLease"
                 ? "Finalizing..."
                 : cancelling
                 ? "Cancelling..."
                 : "Cancel"}
-            </button>
+            </Button>
           ) : (
             <>
-              <button
-                onClick={onClose}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
-              >
+              <Button variant="outline" className="h-9" onClick={onClose}>
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
+                variant={conflict?.has_conflict ? "destructive" : "default"}
+                className="h-9"
                 onClick={handleCheckin}
                 disabled={!canSubmit}
-                className={`px-5 py-2 rounded-lg text-xs font-semibold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5 ${
-                  conflict?.has_conflict
-                    ? "bg-brand-alert hover:bg-brand-alert/90 text-white"
-                    : "bg-brand-emerald hover:bg-brand-emerald/90 text-black"
-                }`}
               >
-                <CloudUpload className="w-3.5 h-3.5" />
+                <CloudUpload className="size-4" strokeWidth={1.75} />
                 {conflict?.has_conflict ? "Override & Check In" : "Check In Now"}
-              </button>
+              </Button>
             </>
           )}
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

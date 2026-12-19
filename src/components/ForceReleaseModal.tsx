@@ -1,7 +1,20 @@
 import React, { useState } from "react";
-import { AlertTriangle, ShieldAlert, Unlock, X } from "lucide-react";
+import { AlertTriangle, ShieldAlert, Unlock } from "lucide-react";
 import { CatalogInfo } from "../types";
 import { api } from "../services/ipc";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { toast } from "./ui/sonner";
 
 interface ForceReleaseModalProps {
   catalog: CatalogInfo | null;
@@ -34,6 +47,7 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
     setError(null);
     try {
       await api.forceReleaseLease(catalog.catalog_name);
+      toast.success(`Released lease for ${catalog.catalog_name}`);
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -44,86 +58,97 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col">
-        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-brand-alert/15 text-brand-alert border border-brand-alert/30">
-              <ShieldAlert className="w-5 h-5" />
+    <Dialog
+      open={Boolean(catalog)}
+      onOpenChange={(open) => {
+        if (!open && !releasing) onClose();
+      }}
+    >
+      <DialogContent
+        showCloseButton={!releasing}
+        onInteractOutside={(e) => {
+          if (releasing) e.preventDefault();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (releasing) e.preventDefault();
+        }}
+        className="max-w-md gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-md"
+      >
+        <DialogHeader className="border-b border-border px-6 py-4 pr-12">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-alert text-alert-foreground">
+              <ShieldAlert className="size-5" strokeWidth={1.75} />
             </div>
-            <div>
-              <h2 className="font-semibold text-base text-ink-primary">Force Release Checkout Lease</h2>
-              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
+            <div className="min-w-0">
+              <DialogTitle className="text-[15px] font-semibold">
+                Force Release Checkout Lease
+              </DialogTitle>
+              <DialogDescription className="truncate font-mono text-xs">
+                {catalog.catalog_name}
+              </DialogDescription>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            disabled={releasing}
-            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        </DialogHeader>
 
-        <div className="p-6 space-y-4 text-xs">
-          <div className="p-3.5 rounded-lg bg-brand-alert/10 border border-brand-alert/30 text-ink-secondary space-y-1.5">
-            <div className="flex items-center gap-1.5 text-brand-alert font-semibold">
-              <AlertTriangle className="w-4 h-4" />
-              Emergency Recovery Only
-            </div>
-            <p className="leading-relaxed">
+        <div className="space-y-4 px-6 py-5 text-xs">
+          <Alert variant="destructive">
+            <AlertTriangle className="size-4" strokeWidth={1.75} />
+            <AlertTitle className="text-xs font-semibold">Emergency Recovery Only</AlertTitle>
+            <AlertDescription className="text-xs leading-relaxed">
               Only force-release a lease if the checked-out machine{" "}
               {lease ? (
                 <>
-                  (<strong className="text-ink-primary">{lease.checked_out_by_name}</strong>, since{" "}
-                  {new Date(lease.checked_out_at).toLocaleDateString()})
+                  (<strong className="font-semibold">{lease.checked_out_by_name}</strong>, since{" "}
+                  <span className="font-mono tabular-nums">
+                    {new Date(lease.checked_out_at).toLocaleDateString()}
+                  </span>
+                  )
                 </>
               ) : null}{" "}
-              is lost, broken, or permanently unavailable. Any un-synced edits on that machine will not
+              is lost, broken, or permanently unavailable. Un-synced edits on that machine will not
               be merged automatically.
-            </p>
-          </div>
+            </AlertDescription>
+          </Alert>
 
           {error && (
-            <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-brand-alert">
-              {error}
-            </div>
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" strokeWidth={1.75} />
+              <AlertDescription className="font-mono text-xs">{error}</AlertDescription>
+            </Alert>
           )}
 
           <div className="space-y-1.5">
-            <label className="text-ink-secondary block">
-              Type <code className="font-mono text-ink-primary font-semibold">{catalog.catalog_name}</code>{" "}
+            <Label htmlFor="forceReleaseConfirm" className="block text-xs text-muted-foreground">
+              Type <code className="font-mono font-semibold text-foreground">{catalog.catalog_name}</code>{" "}
               to confirm:
-            </label>
-            <input
+            </Label>
+            <Input
+              id="forceReleaseConfirm"
               type="text"
               value={confirmText}
               disabled={releasing}
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder={catalog.catalog_name}
-              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted font-mono focus:outline-none focus:border-brand-alert"
+              className="h-8 bg-card font-mono text-xs"
             />
           </div>
         </div>
 
-        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end space-x-3">
-          <button
-            onClick={onClose}
-            disabled={releasing}
-            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
-          >
+        <DialogFooter className="border-t border-border bg-muted/40 px-6 py-3.5">
+          <Button variant="outline" className="h-9" onClick={onClose} disabled={releasing}>
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="destructive"
+            className="h-9"
             onClick={handleRelease}
             disabled={!matchesExactName || releasing}
-            className="px-4 py-2 rounded-lg bg-brand-alert hover:bg-brand-alert/90 text-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
-            <Unlock className="w-3.5 h-3.5" />
+            <Unlock className="size-4" strokeWidth={1.75} />
             {releasing ? "Releasing..." : "Force Release Lease"}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

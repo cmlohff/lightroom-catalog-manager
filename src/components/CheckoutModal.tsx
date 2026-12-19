@@ -3,12 +3,11 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
-  Clock,
   CloudDownload,
   FolderOpen,
   Layers,
+  Loader2,
   Server,
-  X,
 } from "lucide-react";
 import {
   BackupFileMeta,
@@ -20,6 +19,20 @@ import {
 } from "../types";
 import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Progress } from "./ui/progress";
 
 interface CheckoutModalProps {
   catalog: CatalogInfo | null;
@@ -144,8 +157,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
   };
 
+  const determinate = Boolean(progress && progress.total_bytes > 0);
   const progressPct =
-    progress && progress.total_bytes > 0
+    determinate && progress
       ? Math.min(100, Math.round((progress.bytes_processed / progress.total_bytes) * 100))
       : progress?.phase === "Complete"
       ? 100
@@ -160,63 +174,70 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       : 15;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-brand-blue/10 text-brand-blue border border-brand-blue/30">
-              <CloudDownload className="w-5 h-5" />
+    <Dialog
+      open={Boolean(catalog)}
+      onOpenChange={(open) => {
+        if (!open && !running) onClose();
+      }}
+    >
+      <DialogContent
+        showCloseButton={!running}
+        onInteractOutside={(e) => {
+          if (running) e.preventDefault();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (running) e.preventDefault();
+        }}
+        className="max-w-xl gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-xl"
+      >
+        <DialogHeader className="border-b border-border px-6 py-4 pr-12">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-info text-info-foreground">
+              <CloudDownload className="size-5" strokeWidth={1.75} />
             </div>
-            <div>
-              <h2 className="font-semibold text-base text-ink-primary">Check Out Catalog to This PC</h2>
-              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
+            <div className="min-w-0">
+              <DialogTitle className="text-[15px] font-semibold">
+                Check Out Catalog to This PC
+              </DialogTitle>
+              <DialogDescription className="truncate font-mono text-xs">
+                {catalog.catalog_name}
+              </DialogDescription>
             </div>
           </div>
-          {!running && (
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
-        </div>
+        </DialogHeader>
 
-        {/* Body */}
-        <div className="p-6 space-y-4 text-xs">
+        <div className="ui-scroll max-h-[72vh] space-y-4 overflow-y-auto px-6 py-5 text-xs">
           {!report && !error && !cancelled && (
             <>
-              <p className="text-sm text-ink-secondary">
-                Acquires an exclusive NAS checkout lease for this PC and restores the latest verified NAS
-                backup locally so you can edit safely offline.
+              <p className="text-sm text-muted-foreground">
+                Acquires an exclusive NAS checkout lease for this PC and restores the latest
+                verified NAS backup locally so you can edit safely offline.
               </p>
 
-              {/* Source & Destination Info */}
-              <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-ink-muted flex items-center gap-1.5">
-                    <Server className="w-3.5 h-3.5 text-brand-blue" />
-                    Source NAS Backup:
+              <div className="space-y-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Server className="size-3.5 text-info-foreground" strokeWidth={1.75} />
+                    Source NAS Backup
                   </span>
                   {loadingMeta ? (
-                    <span className="text-ink-muted font-mono">Loading...</span>
+                    <span className="font-mono text-muted-foreground">Loading...</span>
                   ) : latestNasBackup ? (
-                    <span className="font-mono text-ink-primary">
+                    <span className="font-mono text-foreground tabular-nums">
                       {latestNasBackup.created_at} ({formatBytes(latestNasBackup.size_bytes)})
                     </span>
                   ) : (
-                    <span className="text-brand-amber font-mono">No NAS backup found</span>
+                    <span className="font-mono text-warning-foreground">No NAS backup found</span>
                   )}
                 </div>
 
-                <div className="flex justify-between items-center">
-                  <span className="text-ink-muted flex items-center gap-1.5">
-                    <FolderOpen className="w-3.5 h-3.5 text-brand-emerald" />
-                    Local Destination:
+                <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <FolderOpen className="size-3.5 text-positive-foreground" strokeWidth={1.75} />
+                    Local Destination
                   </span>
                   <span
-                    className="font-mono text-ink-secondary truncate max-w-[280px]"
+                    className="max-w-[280px] truncate font-mono text-foreground/90"
                     title={catalog.catalog_dir}
                   >
                     {catalog.catalog_dir}
@@ -224,49 +245,48 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               </div>
 
-              {/* Optional Trip Note */}
               <div className="space-y-1.5">
-                <label className="font-semibold text-ink-secondary block">
-                  Trip / Checkout Note <span className="text-ink-muted font-normal">(Optional)</span>
-                </label>
-                <input
+                <Label htmlFor="checkoutNote" className="text-xs font-semibold text-foreground">
+                  Trip / Checkout Note{" "}
+                  <span className="font-normal text-muted-foreground">(Optional)</span>
+                </Label>
+                <Input
+                  id="checkoutNote"
                   type="text"
                   value={note}
                   disabled={running}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="e.g. AirVenture 2026"
-                  className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted focus:outline-none focus:border-brand-blue"
+                  className="h-8 bg-card text-xs"
                 />
               </div>
 
-              {/* Smart Previews Option */}
-              <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
-                <input
-                  type="checkbox"
+              <div className="flex items-start gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
+                <Checkbox
                   id="includeSmartPreviewsCheckout"
                   checked={includeSmartPreviews && catalog.nas_smart_previews_available}
                   disabled={running || !catalog.nas_smart_previews_available}
-                  onChange={(e) => setIncludeSmartPreviews(e.target.checked)}
-                  className="mt-0.5 rounded border-surface-border text-brand-blue focus:ring-0 disabled:opacity-40"
+                  onCheckedChange={(checked) => setIncludeSmartPreviews(checked === true)}
+                  className="mt-0.5"
                 />
-                <div className="flex-1">
-                  <label
+                <div className="space-y-0.5">
+                  <Label
                     htmlFor="includeSmartPreviewsCheckout"
-                    className={`font-semibold flex items-center gap-1.5 ${
+                    className={`text-xs font-semibold ${
                       catalog.nas_smart_previews_available
-                        ? "text-ink-primary cursor-pointer"
-                        : "text-ink-muted"
+                        ? "cursor-pointer text-foreground"
+                        : "text-muted-foreground"
                     }`}
                   >
-                    <Layers className="w-3.5 h-3.5 text-brand-blue" />
+                    <Layers className="size-3.5 text-info-foreground" strokeWidth={1.75} />
                     Include Smart Previews travel bundle
                     {catalog.nas_smart_previews_available && (
-                      <span className="font-mono text-[11px] text-brand-emerald ml-1">
+                      <span className="font-mono text-[11px] font-normal text-positive-foreground tabular-nums">
                         ({formatBytes(catalog.nas_smart_previews_size_bytes)})
                       </span>
                     )}
-                  </label>
-                  <p className="text-[11px] text-ink-muted mt-0.5">
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground">
                     {catalog.nas_smart_previews_available
                       ? "Downloads and verifies the Smart Previews archive so you can develop photos without raw originals."
                       : "No Smart Previews bundle is currently stored on the NAS for this catalog."}
@@ -274,27 +294,25 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               </div>
 
-              {/* Global Presets Safe Merge Hook */}
               {hasNasPresets && (
-                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
-                  <input
-                    type="checkbox"
+                <div className="flex items-start gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
+                  <Checkbox
                     id="pullGlobalPresetsCheckout"
                     checked={pullPresets && !photoshopRunning}
                     disabled={running || photoshopRunning}
-                    onChange={(e) => setPullPresets(e.target.checked)}
-                    className="mt-0.5 rounded border-surface-border text-brand-blue focus:ring-0 disabled:opacity-40"
+                    onCheckedChange={(checked) => setPullPresets(checked === true)}
+                    className="mt-0.5"
                   />
-                  <div className="flex-1">
-                    <label
+                  <div className="space-y-0.5">
+                    <Label
                       htmlFor="pullGlobalPresetsCheckout"
-                      className={`font-semibold flex items-center gap-1.5 ${
-                        photoshopRunning ? "text-ink-muted" : "text-ink-primary cursor-pointer"
+                      className={`text-xs font-semibold ${
+                        photoshopRunning ? "text-muted-foreground" : "cursor-pointer text-foreground"
                       }`}
                     >
                       Also pull latest Global Presets &amp; Profiles
-                    </label>
-                    <p className="text-[11px] text-ink-muted mt-0.5">
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
                       {photoshopRunning
                         ? "Close Photoshop before pulling global presets (Camera Raw shares preset files)."
                         : "Runs Safe Merge after checkout and saves a local rollback snapshot first."}
@@ -303,90 +321,84 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               )}
 
-              {/* Progress */}
               {running && (
-                <div className="space-y-2 pt-2">
-                  <div className="flex justify-between items-center text-ink-secondary gap-2">
-                    <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
-                      <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                <div className="space-y-2 border-t border-border pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                      <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
                       <span className="truncate">
                         {cancelling
                           ? "Cancelling and releasing NAS lease..."
                           : progress?.message || "Starting checkout..."}
                       </span>
                     </span>
-                    <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted flex-shrink-0">
-                      {progress && progress.total_bytes > 0 && (
+                    <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {determinate && progress && (
                         <span>
                           {progressPct}% ({formatBytes(progress.bytes_processed)} /{" "}
                           {formatBytes(progress.total_bytes)})
                         </span>
                       )}
                       {progress && progress.rate_mb_s > 0.05 && (
-                        <span className="text-brand-blue">
+                        <span className="text-info-foreground">
                           {progress.rate_mb_s.toFixed(1)} MB/s
                         </span>
                       )}
                     </div>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-surface-dark border border-surface-border overflow-hidden">
-                    {progress && progress.total_bytes > 0 ? (
-                      <div
-                        className="h-full bg-brand-blue transition-all duration-150 ease-out"
-                        style={{ width: `${Math.max(2, progressPct)}%` }}
-                      />
-                    ) : (
-                      <div className="h-full bg-brand-blue/75 animate-pulse w-full" />
-                    )}
-                  </div>
+                  <Progress
+                    value={Math.max(2, progressPct)}
+                    className={`h-2 ${determinate ? "" : "animate-pulse"}`}
+                  />
                 </div>
               )}
             </>
           )}
 
-          {/* Success Report */}
           {report && (
             <div className="space-y-3">
-              <div className="p-4 rounded-xl bg-brand-blue/10 border border-brand-blue/30 text-ink-primary flex items-start space-x-3">
-                <CheckCircle2 className="w-6 h-6 text-brand-blue flex-shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-semibold text-sm">Catalog Checked Out to This PC</h3>
-                  <p className="text-xs text-ink-secondary mt-0.5">
-                    Exclusive NAS lease acquired and catalog verified at{" "}
-                    <code className="font-mono text-ink-primary">{report.local_catalog_dir}</code>.
-                  </p>
-                </div>
-              </div>
+              <Alert variant="info">
+                <CheckCircle2 className="size-4" strokeWidth={1.75} />
+                <AlertTitle className="text-sm font-semibold">
+                  Catalog Checked Out to This PC
+                </AlertTitle>
+                <AlertDescription className="text-xs">
+                  Exclusive NAS lease acquired and catalog verified at{" "}
+                  <code className="font-mono break-all">{report.local_catalog_dir}</code>.
+                </AlertDescription>
+              </Alert>
 
               {report.warning && (
-                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{report.warning}</span>
-                </div>
+                <Alert variant="warning">
+                  <AlertTriangle className="size-4" strokeWidth={1.75} />
+                  <AlertDescription className="text-xs">{report.warning}</AlertDescription>
+                </Alert>
               )}
 
               {presetsWarning && (
-                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{presetsWarning}</span>
-                </div>
+                <Alert variant="warning">
+                  <AlertTriangle className="size-4" strokeWidth={1.75} />
+                  <AlertDescription className="text-xs">{presetsWarning}</AlertDescription>
+                </Alert>
               )}
 
-              <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="text-ink-muted">Base Backup:</span>
-                  <span className="font-mono text-ink-secondary">{report.lease.base_backup_filename}</span>
+              <div className="space-y-1.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Base Backup</span>
+                  <span className="truncate font-mono text-foreground">
+                    {report.lease.base_backup_filename}
+                  </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-ink-muted">Smart Previews:</span>
-                  <span className="font-mono text-brand-emerald">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Smart Previews</span>
+                  <span className="font-mono text-positive-foreground">
                     {report.smart_previews_extracted ? "Extracted & Verified" : "Not Included"}
                   </span>
                 </div>
                 {presetsPullReport && (
-                  <div className="flex justify-between">
-                    <span className="text-ink-muted">Global Presets:</span>
-                    <span className="font-mono text-brand-emerald">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Global Presets</span>
+                    <span className="font-mono text-positive-foreground tabular-nums">
                       {presetsPullReport.applied_count} updated
                       {presetsPullReport.conflict_files.length > 0
                         ? `, ${presetsPullReport.conflict_files.length} conflict copy(s)`
@@ -395,84 +407,74 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                 )}
                 {report.lease.note && (
-                  <div className="flex justify-between">
-                    <span className="text-ink-muted">Trip Note:</span>
-                    <span className="text-ink-primary">{report.lease.note}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Trip Note</span>
+                    <span className="text-foreground">{report.lease.note}</span>
                   </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* Cancelled */}
           {cancelled && (
-            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-ink-secondary flex items-start space-x-3">
-              <Ban className="w-5 h-5 text-ink-muted flex-shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-semibold text-sm text-ink-primary">
-                  Cancelled — temporary files cleaned up
-                </h3>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Checkout was cancelled and the NAS checkout lease was automatically rolled back.
-                </p>
-              </div>
-            </div>
+            <Alert variant="muted">
+              <Ban className="size-4" strokeWidth={1.75} />
+              <AlertTitle className="text-sm font-semibold text-foreground">
+                Cancelled — temporary files cleaned up
+              </AlertTitle>
+              <AlertDescription className="text-xs">
+                Checkout was cancelled and the NAS checkout lease was automatically rolled back.
+              </AlertDescription>
+            </Alert>
           )}
 
-          {/* Error */}
           {error && (
-            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-ink-primary space-y-2">
-              <div className="flex items-center space-x-2 text-brand-alert">
-                <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-                <h3 className="font-semibold text-sm">Checkout Failed</h3>
-              </div>
-              <p className="text-xs text-ink-secondary font-mono whitespace-pre-wrap">{error}</p>
-            </div>
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" strokeWidth={1.75} />
+              <AlertTitle className="text-sm font-semibold">Checkout Failed</AlertTitle>
+              <AlertDescription className="font-mono text-xs whitespace-pre-wrap">
+                {error}
+              </AlertDescription>
+            </Alert>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end space-x-3">
+        <DialogFooter className="border-t border-border bg-muted/40 px-6 py-3.5">
           {report || error || cancelled ? (
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors"
-            >
+            <Button variant="outline" className="h-9" onClick={onClose}>
               Done
-            </button>
+            </Button>
           ) : running ? (
-            <button
+            <Button
+              variant="outline"
+              className="h-9"
               onClick={handleCancelOperation}
               disabled={cancelling || progress?.phase === "Promoting"}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-ink-secondary hover:text-ink-primary text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
             >
-              <Ban className="w-3.5 h-3.5 text-brand-alert" />
+              <Ban className="size-4 text-destructive" strokeWidth={1.75} />
               {progress?.phase === "Promoting"
                 ? "Finalizing..."
                 : cancelling
                 ? "Cancelling..."
                 : "Cancel"}
-            </button>
+            </Button>
           ) : (
             <>
-              <button
-                onClick={onClose}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
-              >
+              <Button variant="outline" className="h-9" onClick={onClose}>
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
+                className="h-9"
                 onClick={handleCheckout}
                 disabled={loadingMeta || !latestNasBackup}
-                className="px-5 py-2 rounded-lg bg-brand-blue hover:bg-brand-blue/90 text-white text-xs font-semibold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
               >
-                <CloudDownload className="w-3.5 h-3.5" />
+                <CloudDownload className="size-4" strokeWidth={1.75} />
                 Check Out Now
-              </button>
+              </Button>
             </>
           )}
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

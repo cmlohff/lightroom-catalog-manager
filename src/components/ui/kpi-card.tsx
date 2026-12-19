@@ -31,7 +31,7 @@ export function KpiCard({
   return (
     <div
       className={cn(
-        "rounded-[var(--ui-radius-card,12px)] border border-border bg-card p-4 text-card-foreground",
+        "rounded-[var(--ui-radius-card,12px)] border border-border bg-card p-4 text-card-foreground shadow-[var(--ui-shadow-card)]",
         className
       )}
     >
@@ -67,7 +67,9 @@ export function KpiCard({
       </div>
 
       {caption && (
-        <p className="mt-1 text-xs text-muted-foreground">{caption}</p>
+        <p className="mt-1 truncate text-xs text-muted-foreground" title={caption}>
+          {caption}
+        </p>
       )}
     </div>
   );

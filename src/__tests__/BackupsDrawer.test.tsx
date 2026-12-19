@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { BackupsDrawer } from "../components/BackupsDrawer";
+import { TooltipProvider } from "../components/ui/tooltip";
 import { BackupFileMeta, CatalogInfo } from "../types";
 import { api } from "../services/ipc";
 
@@ -82,14 +83,16 @@ describe("BackupsDrawer", () => {
 
   it("renders BLAKE3 verified only when blake3_available is true and Push to NAS only for local-only backups", async () => {
     render(
-      <BackupsDrawer
-        catalog={mockCatalog}
-        retentionLimit={3}
-        nasReachable={true}
-        onClose={vi.fn()}
-        onRestoreFromBackup={vi.fn()}
-        onDataChanged={vi.fn()}
-      />
+      <TooltipProvider>
+        <BackupsDrawer
+          catalog={mockCatalog}
+          retentionLimit={3}
+          nasReachable={true}
+          onClose={vi.fn()}
+          onRestoreFromBackup={vi.fn()}
+          onDataChanged={vi.fn()}
+        />
+      </TooltipProvider>
     );
 
     await waitFor(() => {
@@ -110,21 +113,23 @@ describe("BackupsDrawer", () => {
     const onClose = vi.fn();
 
     render(
-      <BackupsDrawer
-        catalog={mockCatalog}
-        retentionLimit={3}
-        nasReachable={true}
-        onClose={onClose}
-        onRestoreFromBackup={onRestoreFromBackup}
-        onDataChanged={vi.fn()}
-      />
+      <TooltipProvider>
+        <BackupsDrawer
+          catalog={mockCatalog}
+          retentionLimit={3}
+          nasReachable={true}
+          onClose={onClose}
+          onRestoreFromBackup={onRestoreFromBackup}
+          onDataChanged={vi.fn()}
+        />
+      </TooltipProvider>
     );
 
     await waitFor(() => {
       expect(screen.getByText("Discovered Archives (3)")).toBeInTheDocument();
     });
 
-    const restoreButtons = screen.getAllByTitle("Restore this backup");
+    const restoreButtons = screen.getAllByRole("button", { name: "Restore this backup" });
     expect(restoreButtons).toHaveLength(3);
 
     fireEvent.click(restoreButtons[1]);

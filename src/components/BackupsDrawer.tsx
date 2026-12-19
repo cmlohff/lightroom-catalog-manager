@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  X,
   History,
   Trash2,
   HardDrive,
@@ -12,12 +11,35 @@ import {
   Check,
   CloudUpload,
   Ban,
-  Clock,
+  Loader2,
   CheckCircle2,
 } from "lucide-react";
 import { BackupFileMeta, CatalogInfo, ProgressEvent, RetentionReport } from "../types";
 import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "./ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Progress } from "./ui/progress";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import { toast } from "./ui/sonner";
 
 interface BackupsDrawerProps {
   catalog: CatalogInfo | null;
@@ -41,6 +63,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const [backups, setBackups] = useState<BackupFileMeta[]>([]);
   const [quarantinedFiles, setQuarantinedFiles] = useState<string[]>([]);
   const [retentionReport, setRetentionReport] = useState<RetentionReport | null>(null);
+  const [activeTab, setActiveTab] = useState<"backups" | "quarantine">("backups");
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
@@ -59,6 +82,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const handleCopyPath = (path: string) => {
     navigator.clipboard.writeText(path);
     setCopiedPath(path);
+    toast.success("Backup path copied");
     setTimeout(() => setCopiedPath(null), 2000);
   };
 
@@ -85,6 +109,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
   useEffect(() => {
     if (catalog) {
+      setActiveTab("backups");
       loadData();
     }
   }, [catalog]);
@@ -112,11 +137,13 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
   const executePruneExpired = async () => {
     if (!retentionReport || retentionReport.expired_candidates.length === 0) return;
+    const count = retentionReport.expired_candidates.length;
     setDeleting(true);
     setActionError(null);
     try {
       const paths = retentionReport.expired_candidates.map((c) => c.path);
       await api.pruneBackups(paths);
+      toast.success(`Pruned ${count} expired backup${count === 1 ? "" : "s"}`);
       await loadData();
       onDataChanged();
       setConfirmAction(null);
@@ -137,11 +164,12 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
     });
   };
 
-  const executeDeleteSingle = async (path: string) => {
+  const executeDeleteSingle = async (path: string, filename: string) => {
     setDeleting(true);
     setActionError(null);
     try {
       await api.pruneBackups([path]);
+      toast.success(`Deleted ${filename}`);
       await loadData();
       onDataChanged();
       setConfirmAction(null);
@@ -157,21 +185,25 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
     setConfirmAction({
       title: "Delete Backup Archive?",
       description: `Permanently delete "${backup.filename}" (${formatBytes(backup.size_bytes)}) from ${backup.is_nas ? "NAS" : "local storage"}?`,
-      onConfirm: () => executeDeleteSingle(backup.path),
+      onConfirm: () => executeDeleteSingle(backup.path, backup.filename),
     });
   };
 
   const executeDeleteQuarantine = async () => {
     if (quarantinedFiles.length === 0) return;
+    const count = quarantinedFiles.length;
     setDeleting(true);
     setActionError(null);
     try {
       await api.deleteQuarantine(quarantinedFiles);
+      toast.success(`Deleted ${count} quarantined item${count === 1 ? "" : "s"}`);
       await loadData();
       onDataChanged();
       setConfirmAction(null);
     } catch (err: any) {
-      setActionError(typeof err === "string" ? err : err.message || "Failed to delete quarantined files");
+      setActionError(
+        typeof err === "string" ? err : err.message || "Failed to delete quarantined files"
+      );
       console.error(err);
     } finally {
       setDeleting(false);
@@ -208,12 +240,15 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
         },
         (ev) => setPushProgress(ev)
       );
-      setPushNotice({
-        kind: "success",
-        text: rep.already_synced
-          ? `"${backup.filename}" is already present and BLAKE3-verified on NAS.`
-          : `"${backup.filename}" replicated to NAS and BLAKE3-verified (${rep.duration_seconds.toFixed(1)}s).`,
-      });
+      const text = rep.already_synced
+        ? `"${backup.filename}" is already present and BLAKE3-verified on NAS.`
+        : `"${backup.filename}" replicated to NAS and BLAKE3-verified (${rep.duration_seconds.toFixed(1)}s).`;
+      setPushNotice({ kind: "success", text });
+      if (rep.already_synced) {
+        toast.info("Archive already synced on NAS");
+      } else {
+        toast.success("Backup replicated to NAS");
+      }
       await loadData();
       onDataChanged();
     } catch (err: any) {
@@ -223,6 +258,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
           kind: "cancelled",
           text: "Cancelled — temporary files cleaned up.",
         });
+        toast.info("NAS push cancelled");
       } else {
         setActionError(msg);
       }
@@ -247,341 +283,479 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
   if (!catalog) return null;
 
+  const isBusy = Boolean(pushingPath);
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end">
-      <div className="bg-surface-card border-l border-surface-border w-full max-w-xl h-full shadow-2xl flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-brand-emerald/10 text-brand-emerald border border-brand-emerald/20">
-              <History className="w-5 h-5" />
+    <>
+      <Sheet
+        open={Boolean(catalog)}
+        onOpenChange={(open) => {
+          if (!open && !isBusy && !confirmAction) {
+            onClose();
+          }
+        }}
+      >
+        <SheetContent
+          side="right"
+          showCloseButton={!isBusy}
+          onInteractOutside={(e) => {
+            if (isBusy || confirmAction) e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            if (isBusy || confirmAction) e.preventDefault();
+          }}
+          className="w-full gap-0 border-l border-border bg-card p-0 text-card-foreground sm:max-w-xl"
+        >
+          {/* Header */}
+          <SheetHeader className="border-b border-border px-5 py-4 pr-12">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-positive text-positive-foreground">
+                <History className="size-5" strokeWidth={1.75} />
+              </div>
+              <div className="min-w-0">
+                <SheetTitle className="text-[15px] font-semibold text-foreground">
+                  Catalog Backup Manager
+                </SheetTitle>
+                <SheetDescription className="truncate font-mono text-xs text-muted-foreground">
+                  {catalog.catalog_name}
+                </SheetDescription>
+              </div>
             </div>
-            <div>
-              <h2 className="font-semibold text-base text-ink-primary">Catalog Backup Manager</h2>
-              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={Boolean(pushingPath)}
-            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors disabled:opacity-40"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+          </SheetHeader>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Retention Pruning Card */}
-          {retentionReport && (
-            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-xs font-semibold text-ink-primary">Retention Policy Status</h3>
-                  <p className="text-xs text-ink-muted">
-                    Configured limit: Keep latest{" "}
-                    <strong className="text-ink-primary">{retentionLimit}</strong> local backups
-                  </p>
-                </div>
-                {retentionReport.expired_candidates.length > 0 && (
-                  <button
-                    onClick={handlePruneExpired}
-                    disabled={deleting}
-                    className="px-3 py-1.5 rounded-lg bg-brand-alert/15 hover:bg-brand-alert/25 text-brand-alert text-xs font-semibold border border-brand-alert/30 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+          {/* Tabs + Body */}
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => setActiveTab(v as "backups" | "quarantine")}
+            className="flex min-h-0 flex-1 flex-col gap-0"
+          >
+            <div className="border-b border-border bg-muted/50 px-5 pt-2">
+              <TabsList variant="line" className="h-9 gap-4">
+                <TabsTrigger value="backups" className="px-1 text-xs">
+                  Backups
+                  <Badge variant="secondary" className="ml-1 px-1.5 py-0 font-mono text-[10px] tabular-nums">
+                    {backups.length}
+                  </Badge>
+                </TabsTrigger>
+                <TabsTrigger value="quarantine" className="px-1 text-xs">
+                  Quarantine
+                  <Badge
+                    variant={quarantinedFiles.length > 0 ? "warning" : "secondary"}
+                    className="ml-1 px-1.5 py-0 font-mono text-[10px] tabular-nums"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Prune {retentionReport.expired_candidates.length} Expired (
-                    {formatBytes(retentionReport.bytes_reclaimable)})
-                  </button>
-                )}
-              </div>
+                    {quarantinedFiles.length}
+                  </Badge>
+                </TabsTrigger>
+              </TabsList>
             </div>
-          )}
 
-          {/* Quarantined Files Alert & Cleanup */}
-          {quarantinedFiles.length > 0 && (
-            <div className="p-4 rounded-xl bg-brand-amber/10 border border-brand-amber/30 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-brand-amber flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4" />
-                  {quarantinedFiles.length} Quarantined Files Found
-                </span>
-                <button
-                  onClick={handleDeleteQuarantine}
-                  disabled={deleting}
-                  className="px-2.5 py-1 rounded bg-brand-amber hover:bg-brand-amber/90 text-black text-xs font-semibold transition-colors disabled:opacity-50"
-                >
-                  Delete Quarantined Files
-                </button>
-              </div>
-              <ul className="text-xs font-mono text-ink-secondary space-y-1 max-h-24 overflow-y-auto pr-1">
-                {quarantinedFiles.map((q) => (
-                  <li key={q} className="truncate">
-                    {q}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+            <div className="ui-scroll flex-1 overflow-y-auto px-5 py-4">
+              {actionError && (
+                <Alert variant="destructive" className="mb-4">
+                  <AlertCircle className="size-4" strokeWidth={1.75} />
+                  <AlertDescription className="text-xs">{actionError}</AlertDescription>
+                </Alert>
+              )}
 
-          {/* Archives Table */}
-          <div className="space-y-3">
-            {actionError && (
-              <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-ink-primary flex items-center space-x-2 text-xs">
-                <AlertCircle className="w-4 h-4 text-brand-alert flex-shrink-0" />
-                <span>{actionError}</span>
-              </div>
-            )}
-
-            {pushNotice && (
-              <div
-                className={`p-3 rounded-lg border flex items-center space-x-2 text-xs ${
-                  pushNotice.kind === "success"
-                    ? "bg-brand-emerald/10 border-brand-emerald/30 text-brand-emerald"
-                    : "bg-surface-dark border-surface-border text-ink-secondary"
-                }`}
-              >
-                {pushNotice.kind === "success" ? (
-                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                ) : (
-                  <Ban className="w-4 h-4 text-ink-muted flex-shrink-0" />
-                )}
-                <span>{pushNotice.text}</span>
-              </div>
-            )}
-
-            <h3 className="text-xs font-semibold text-ink-secondary uppercase tracking-wider">
-              Discovered Archives ({backups.length})
-            </h3>
-
-            {loading ? (
-              <div className="p-8 text-center text-xs text-ink-muted">Scanning backups...</div>
-            ) : backups.length > 0 ? (
-              <div className="space-y-2">
-                {backups.map((b) => {
-                  const isPushingThis = pushingPath === b.path;
-                  const showPushButton = !b.is_nas && !b.on_nas;
-                  return (
-                    <div
-                      key={b.path}
-                      className="p-3.5 rounded-xl bg-surface-dark border border-surface-border text-xs hover:border-ink-muted/60 transition-colors space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3 truncate">
-                          <div className="p-2 rounded-lg bg-surface-card border border-surface-border">
-                            {b.is_nas ? (
-                              <Server className="w-4 h-4 text-brand-blue" />
-                            ) : (
-                              <HardDrive className="w-4 h-4 text-brand-emerald" />
-                            )}
-                          </div>
-                          <div className="truncate">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className="font-mono font-medium text-ink-primary block truncate"
-                                title={b.filename}
-                              >
-                                {b.filename}
-                              </span>
-                              {showPushButton && (
-                                <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-brand-amber/15 border border-brand-amber/30 text-brand-amber font-medium">
-                                  Local only
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px] text-ink-muted mt-0.5">
-                              <span title={b.created_at} className="text-ink-secondary font-medium">
-                                {formatRelativeTime(b.created_at)}
-                              </span>
-                              <span>•</span>
-                              <span className="font-mono text-ink-secondary">
-                                {formatBytes(b.size_bytes)}
-                              </span>
-                              <span>•</span>
-                              {b.blake3_available ? (
-                                <span className="text-brand-emerald flex items-center gap-0.5">
-                                  <ShieldCheck className="w-3 h-3" /> BLAKE3 verified
-                                </span>
-                              ) : (
-                                <span
-                                  className="text-ink-muted flex items-center gap-0.5"
-                                  title="No .blake3 sidecar file found for this archive"
-                                >
-                                  No checksum
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center space-x-1.5 flex-shrink-0 ml-3">
-                          {showPushButton && !isPushingThis && (
-                            <button
-                              onClick={() => handlePushToNas(b)}
-                              disabled={!nasReachable || Boolean(pushingPath) || deleting}
-                              className="px-2.5 py-1 rounded-lg bg-brand-blue/15 hover:bg-brand-blue/25 border border-brand-blue/30 text-brand-blue text-[11px] font-semibold flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                              title={
-                                !nasReachable
-                                  ? "Connect to NAS to push this local backup"
-                                  : "Replicate this local backup to NAS with BLAKE3 verification"
-                              }
-                            >
-                              <CloudUpload className="w-3.5 h-3.5" />
-                              Push to NAS
-                            </button>
-                          )}
-
-                          <button
-                            onClick={() => handleCopyPath(b.path)}
-                            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-card transition-colors"
-                            title="Copy full archive path"
-                          >
-                            {copiedPath === b.path ? (
-                              <Check className="w-4 h-4 text-brand-emerald" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                          </button>
-
-                          <button
-                            onClick={() => {
-                              onClose();
-                              onRestoreFromBackup(b.path);
-                            }}
-                            disabled={Boolean(pushingPath)}
-                            className="p-1.5 rounded-lg text-brand-blue hover:bg-brand-blue/10 border border-transparent hover:border-brand-blue/20 transition-colors disabled:opacity-40"
-                            title="Restore this backup"
-                          >
-                            <RotateCcw className="w-4 h-4" />
-                          </button>
-
-                          <button
-                            onClick={() => handleDeleteSingle(b)}
-                            disabled={deleting || Boolean(pushingPath)}
-                            className="p-1.5 rounded-lg text-ink-muted hover:text-brand-alert hover:bg-brand-alert/10 transition-colors disabled:opacity-40"
-                            title="Delete this archive"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Inline Push-to-NAS Progress */}
-                      {isPushingThis && (
-                        <div className="pt-2 border-t border-surface-border/60 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="text-brand-blue flex items-center gap-1.5 truncate">
-                              <Clock className="w-3 h-3 animate-spin flex-shrink-0" />
-                              <span className="truncate">
-                                {pushCancelling
-                                  ? "Cancelling..."
-                                  : pushProgress?.message || "Preparing NAS replication..."}
-                              </span>
-                            </span>
-                            <div className="flex items-center gap-2 flex-shrink-0">
-                              {pushProgress && pushProgress.total_bytes > 0 && (
-                                <span className="font-mono text-ink-muted">
-                                  {Math.min(
-                                    100,
-                                    Math.round(
-                                      (pushProgress.bytes_processed / pushProgress.total_bytes) * 100
-                                    )
-                                  )}
-                                  %
-                                  {pushProgress.rate_mb_s > 0.05
-                                    ? ` • ${pushProgress.rate_mb_s.toFixed(1)} MB/s`
-                                    : ""}
-                                </span>
-                              )}
-                              <button
-                                onClick={handleCancelPush}
-                                disabled={pushCancelling}
-                                className="px-2 py-0.5 rounded bg-surface-card hover:bg-brand-alert/20 border border-surface-border text-ink-secondary hover:text-ink-primary text-[10px] font-semibold flex items-center gap-1 disabled:opacity-50"
-                              >
-                                <Ban className="w-3 h-3 text-brand-alert" />
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                          <div className="w-full h-1.5 rounded-full bg-surface-card border border-surface-border overflow-hidden">
-                            {pushProgress && pushProgress.total_bytes > 0 ? (
-                              <div
-                                className="h-full bg-brand-blue transition-all duration-150"
-                                style={{
-                                  width: `${Math.min(
-                                    100,
-                                    Math.max(
-                                      2,
-                                      Math.round(
-                                        (pushProgress.bytes_processed / pushProgress.total_bytes) *
-                                          100
-                                      )
-                                    )
-                                  )}%`,
-                                }}
-                              />
-                            ) : (
-                              <div className="h-full bg-brand-blue/75 animate-pulse w-full" />
-                            )}
-                          </div>
-                        </div>
-                      )}
+              <TabsContent value="backups" className="mt-0 space-y-4">
+                {/* Retention Policy Status */}
+                {retentionReport && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                    <div className="space-y-0.5">
+                      <h3 className="text-xs font-semibold text-foreground">
+                        Retention Policy Status
+                      </h3>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        Keep latest{" "}
+                        <strong className="font-mono font-semibold text-foreground">
+                          {retentionLimit}
+                        </strong>{" "}
+                        local backups
+                      </p>
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="p-8 text-center rounded-xl bg-surface-dark border border-surface-border text-xs text-ink-muted">
-                No backup archives found locally or on NAS.
-              </div>
-            )}
-          </div>
-        </div>
+                    {retentionReport.expired_candidates.length > 0 && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        className="h-8 text-xs tabular-nums"
+                        onClick={handlePruneExpired}
+                        disabled={deleting || isBusy}
+                      >
+                        <Trash2 className="size-4" strokeWidth={1.75} />
+                        Prune {retentionReport.expired_candidates.length} Expired (
+                        {formatBytes(retentionReport.bytes_reclaimable)})
+                      </Button>
+                    )}
+                  </div>
+                )}
 
-        {/* Confirmation Modal */}
-        {confirmAction && (
-          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-surface-card border border-surface-border rounded-xl max-w-md w-full p-5 space-y-4 shadow-2xl">
-              <div className="flex items-start space-x-3 text-brand-alert">
-                <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-semibold text-sm text-ink-primary">{confirmAction.title}</h4>
-                  <p className="text-xs text-ink-secondary mt-1 leading-relaxed">
-                    {confirmAction.description}
-                  </p>
+                {/* Quarantine Shortcut Banner */}
+                {quarantinedFiles.length > 0 && (
+                  <Alert variant="warning" className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="size-4 shrink-0" strokeWidth={1.75} />
+                      <span className="text-xs font-medium tabular-nums">
+                        {quarantinedFiles.length} quarantined item
+                        {quarantinedFiles.length === 1 ? "" : "s"} found
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => setActiveTab("quarantine")}
+                    >
+                      Review
+                    </Button>
+                  </Alert>
+                )}
+
+                {pushNotice && (
+                  <Alert variant={pushNotice.kind === "success" ? "positive" : "muted"}>
+                    {pushNotice.kind === "success" ? (
+                      <CheckCircle2 className="size-4" strokeWidth={1.75} />
+                    ) : (
+                      <Ban className="size-4" strokeWidth={1.75} />
+                    )}
+                    <AlertDescription className="text-xs">{pushNotice.text}</AlertDescription>
+                  </Alert>
+                )}
+
+                <div className="space-y-2.5">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">
+                    Discovered Archives ({backups.length})
+                  </h3>
+
+                  {loading ? (
+                    <div className="flex items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
+                      <Loader2 className="size-4 animate-spin" strokeWidth={1.75} />
+                      Scanning backups...
+                    </div>
+                  ) : backups.length > 0 ? (
+                    <div className="space-y-2">
+                      {backups.map((b) => {
+                        const isPushingThis = pushingPath === b.path;
+                        const showPushButton = !b.is_nas && !b.on_nas;
+                        const pct =
+                          pushProgress && pushProgress.total_bytes > 0
+                            ? Math.min(
+                                100,
+                                Math.round(
+                                  (pushProgress.bytes_processed / pushProgress.total_bytes) * 100
+                                )
+                              )
+                            : null;
+
+                        return (
+                          <div
+                            key={b.path}
+                            className="space-y-2.5 rounded-[var(--ui-radius-btn)] border border-border/80 bg-muted/60 p-3 text-xs transition-colors hover:border-foreground/20"
+                          >
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div className="flex min-w-0 items-start gap-2.5">
+                                <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-card text-foreground">
+                                  {b.is_nas ? (
+                                    <Server className="size-4" strokeWidth={1.75} />
+                                  ) : (
+                                    <HardDrive className="size-4" strokeWidth={1.75} />
+                                  )}
+                                </div>
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className="truncate font-mono text-[12px] font-medium text-foreground"
+                                      title={b.filename}
+                                    >
+                                      {b.filename}
+                                    </span>
+                                    <Badge
+                                      variant={b.is_nas ? "info" : "secondary"}
+                                      className="px-1.5 py-0 text-[10px]"
+                                    >
+                                      {b.is_nas ? "NAS" : "Local"}
+                                    </Badge>
+                                    {showPushButton && (
+                                      <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
+                                        Local only
+                                      </Badge>
+                                    )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+                                    <span
+                                      title={b.created_at}
+                                      className="font-mono text-foreground/80"
+                                    >
+                                      {formatRelativeTime(b.created_at)}
+                                    </span>
+                                    <span className="font-mono text-foreground/90">
+                                      {formatBytes(b.size_bytes)}
+                                    </span>
+                                    {b.blake3_available ? (
+                                      <span className="inline-flex items-center gap-1 text-positive-foreground">
+                                        <ShieldCheck className="size-3.5" strokeWidth={1.75} />
+                                        BLAKE3 verified
+                                      </span>
+                                    ) : (
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <span className="inline-flex cursor-help items-center gap-1 text-muted-foreground">
+                                            No checksum
+                                          </span>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                          No .blake3 sidecar file found for this archive
+                                        </TooltipContent>
+                                      </Tooltip>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-1">
+                                {showPushButton && !isPushingThis && (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        variant="outline"
+                                        size="xs"
+                                        className="h-7 gap-1 px-2 text-[11px]"
+                                        onClick={() => handlePushToNas(b)}
+                                        disabled={!nasReachable || isBusy || deleting}
+                                      >
+                                        <CloudUpload className="size-3.5" strokeWidth={1.75} />
+                                        Push to NAS
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                      {!nasReachable
+                                        ? "Connect to NAS to push this local backup"
+                                        : "Replicate this local backup to NAS with BLAKE3 verification"}
+                                    </TooltipContent>
+                                  </Tooltip>
+                                )}
+
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      className="size-7 text-muted-foreground hover:text-foreground"
+                                      aria-label="Copy full archive path"
+                                      onClick={() => handleCopyPath(b.path)}
+                                    >
+                                      {copiedPath === b.path ? (
+                                        <Check
+                                          className="size-3.5 text-positive-foreground"
+                                          strokeWidth={1.75}
+                                        />
+                                      ) : (
+                                        <Copy className="size-3.5" strokeWidth={1.75} />
+                                      )}
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Copy full archive path</TooltipContent>
+                                </Tooltip>
+
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      className="size-7 text-info-foreground hover:bg-info"
+                                      aria-label="Restore this backup"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        onClose();
+                                        onRestoreFromBackup(b.path);
+                                      }}
+                                    >
+                                      <RotateCcw className="size-3.5" strokeWidth={1.75} />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Restore this backup</TooltipContent>
+                                </Tooltip>
+
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      className="size-7 text-muted-foreground hover:bg-alert hover:text-alert-foreground"
+                                      aria-label="Delete this archive"
+                                      disabled={deleting || isBusy}
+                                      onClick={() => handleDeleteSingle(b)}
+                                    >
+                                      <Trash2 className="size-3.5" strokeWidth={1.75} />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Delete this archive</TooltipContent>
+                                </Tooltip>
+                              </div>
+                            </div>
+
+                            {/* Inline Push-to-NAS Progress */}
+                            {isPushingThis && (
+                              <div className="space-y-1.5 border-t border-border/60 pt-2">
+                                <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                                    <Loader2
+                                      className="size-3.5 shrink-0 animate-spin"
+                                      strokeWidth={1.75}
+                                    />
+                                    <span className="truncate">
+                                      {pushCancelling
+                                        ? "Cancelling..."
+                                        : pushProgress?.message || "Preparing NAS replication..."}
+                                    </span>
+                                  </span>
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    {pct !== null && (
+                                      <span className="font-mono text-muted-foreground tabular-nums">
+                                        {pct}%
+                                        {pushProgress && pushProgress.rate_mb_s > 0.05
+                                          ? ` • ${pushProgress.rate_mb_s.toFixed(1)} MB/s`
+                                          : ""}
+                                      </span>
+                                    )}
+                                    <Button
+                                      variant="outline"
+                                      size="xs"
+                                      onClick={handleCancelPush}
+                                      disabled={pushCancelling}
+                                    >
+                                      <Ban className="size-3" strokeWidth={1.75} />
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </div>
+                                {pct !== null ? (
+                                  <Progress value={Math.max(2, pct)} className="h-1.5" />
+                                ) : (
+                                  <Progress value={100} className="h-1.5 animate-pulse" />
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-8 text-center text-xs text-muted-foreground">
+                      No backup archives found locally or on NAS.
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="flex justify-end space-x-2 pt-2 border-t border-surface-border">
-                <button
-                  onClick={() => setConfirmAction(null)}
-                  disabled={deleting}
-                  className="px-3 py-1.5 rounded-lg bg-surface-dark border border-surface-border text-xs text-ink-secondary hover:text-ink-primary transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={confirmAction.onConfirm}
-                  disabled={deleting}
-                  className="px-3.5 py-1.5 rounded-lg bg-brand-alert hover:bg-brand-alert/90 text-white text-xs font-semibold transition-colors disabled:opacity-50"
-                >
-                  {deleting ? "Deleting..." : "Confirm & Delete"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+              </TabsContent>
 
-        {/* Footer */}
-        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end">
-          <button
-            onClick={onClose}
-            disabled={Boolean(pushingPath)}
-            className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors disabled:opacity-40"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+              <TabsContent value="quarantine" className="mt-0 space-y-4">
+                {quarantinedFiles.length > 0 ? (
+                  <>
+                    <Alert variant="warning">
+                      <AlertCircle className="size-4" strokeWidth={1.75} />
+                      <AlertTitle className="text-xs font-semibold">
+                        {quarantinedFiles.length} Quarantined Item
+                        {quarantinedFiles.length === 1 ? "" : "s"} Found
+                      </AlertTitle>
+                      <AlertDescription className="text-xs">
+                        Verify your restored catalog opens cleanly in Lightroom Classic before
+                        deleting these safety copies.
+                      </AlertDescription>
+                    </Alert>
+
+                    <div className="ui-scroll max-h-72 space-y-1 overflow-y-auto rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
+                      {quarantinedFiles.map((q) => (
+                        <div
+                          key={q}
+                          className="truncate font-mono text-[11px] text-foreground/90"
+                          title={q}
+                        >
+                          {q}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex justify-end">
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={handleDeleteQuarantine}
+                        disabled={deleting || isBusy}
+                      >
+                        <Trash2 className="size-4" strokeWidth={1.75} />
+                        Delete Quarantined Files
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-8 text-center text-xs text-muted-foreground">
+                    No quarantined files exist for this catalog.
+                  </div>
+                )}
+              </TabsContent>
+            </div>
+          </Tabs>
+
+          {/* Footer */}
+          <SheetFooter className="flex-row items-center justify-end border-t border-border bg-muted/40 px-5 py-3">
+            <Button
+              variant="outline"
+              className="h-9"
+              onClick={onClose}
+              disabled={isBusy}
+            >
+              Close
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+
+      {/* Confirmation Dialog */}
+      <Dialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setConfirmAction(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={!deleting}
+          onInteractOutside={(e) => {
+            if (deleting) e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            if (deleting) e.preventDefault();
+          }}
+          className="max-w-md border-border bg-card text-card-foreground"
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <AlertCircle className="size-5 text-destructive" strokeWidth={1.75} />
+              {confirmAction?.title}
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              {confirmAction?.description}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              className="h-9"
+              onClick={() => setConfirmAction(null)}
+              disabled={deleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              className="h-9"
+              onClick={() => confirmAction?.onConfirm()}
+              disabled={deleting}
+            >
+              {deleting ? "Deleting..." : "Confirm & Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 };

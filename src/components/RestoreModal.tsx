@@ -3,16 +3,28 @@ import {
   RotateCcw,
   Ban,
   CheckCircle2,
-  Clock,
   ShieldCheck,
-  X,
   AlertTriangle,
   HardDrive,
   Server,
+  Loader2,
 } from "lucide-react";
 import { BackupFileMeta, CatalogInfo, ProgressEvent, RestoreReport } from "../types";
 import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Label } from "./ui/label";
+import { Progress } from "./ui/progress";
 
 interface RestoreModalProps {
   catalog: CatalogInfo | null;
@@ -119,181 +131,190 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
     }
   };
 
+  const progressPct =
+    progress && progress.total_bytes > 0
+      ? Math.min(100, Math.round((progress.bytes_processed / progress.total_bytes) * 100))
+      : null;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-brand-blue/10 text-brand-blue border border-brand-blue/30">
-              <RotateCcw className="w-5 h-5" />
+    <Dialog
+      open={Boolean(catalog)}
+      onOpenChange={(open) => {
+        if (!open && !running) onClose();
+      }}
+    >
+      <DialogContent
+        showCloseButton={!running}
+        onInteractOutside={(e) => {
+          if (running) e.preventDefault();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (running) e.preventDefault();
+        }}
+        className="max-w-xl gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-xl"
+      >
+        <DialogHeader className="border-b border-border px-6 py-4 pr-12">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-info text-info-foreground">
+              <RotateCcw className="size-5" strokeWidth={1.75} />
             </div>
-            <div>
-              <h2 className="font-semibold text-base text-ink-primary">Guided Catalog Restoration</h2>
-              <p className="text-xs text-ink-muted font-mono">{catalog.catalog_name}</p>
+            <div className="min-w-0">
+              <DialogTitle className="text-[15px] font-semibold">
+                Guided Catalog Restoration
+              </DialogTitle>
+              <DialogDescription className="truncate font-mono text-xs">
+                {catalog.catalog_name}
+              </DialogDescription>
             </div>
           </div>
-          {!running && (
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
-        </div>
+        </DialogHeader>
 
-        {/* Body */}
-        <div className="p-6 space-y-5">
+        <div className="ui-scroll max-h-[72vh] space-y-4 overflow-y-auto px-6 py-5 text-xs">
           {!report && !error && !cancelled && (
             <>
-              {/* Surgical Quarantine Safety Notice */}
-              <div className="p-4 rounded-xl bg-brand-blue/10 border border-brand-blue/20 text-xs space-y-2">
-                <span className="font-semibold text-ink-primary flex items-center gap-1.5 text-sm">
-                  <ShieldCheck className="w-4 h-4 text-brand-emerald" /> Zero-Loss Surgical Quarantine
-                </span>
-                <p className="text-ink-secondary">
-                  Restoring will rename your current database files in place to{" "}
-                  <code className="text-brand-blue font-mono">*.quarantined_&lt;timestamp&gt;</code>. Your existing{" "}
-                  <strong className="text-ink-primary">Previews.lrdata</strong> folder will remain untouched and completely preserved.
-                </p>
-              </div>
+              <Alert variant="info">
+                <ShieldCheck className="size-4" strokeWidth={1.75} />
+                <AlertTitle className="text-xs font-semibold">
+                  Zero-Loss Surgical Quarantine
+                </AlertTitle>
+                <AlertDescription className="text-xs">
+                  Restoring renames your current database files in place to{" "}
+                  <code className="font-mono">*.quarantined_&lt;timestamp&gt;</code>. Your existing{" "}
+                  <strong className="font-semibold">Previews.lrdata</strong> folder stays untouched.
+                </AlertDescription>
+              </Alert>
 
-              {/* Backup Selector */}
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-ink-secondary block">
-                  Select Backup Archive to Restore:
-                </label>
+                <Label className="text-xs font-semibold text-foreground">
+                  Select Backup Archive to Restore
+                </Label>
 
                 {loadingBackups ? (
-                  <div className="p-4 text-center text-xs text-ink-muted">Loading historical archives...</div>
+                  <div className="flex items-center justify-center gap-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-6 text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" strokeWidth={1.75} />
+                    Loading historical archives...
+                  </div>
                 ) : backups.length > 0 ? (
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                    {backups.map((b) => (
-                      <div
-                        key={b.path}
-                        onClick={() => !running && setSelectedBackup(b.path)}
-                        className={`p-3 rounded-lg border text-xs cursor-pointer flex items-center justify-between transition-all ${
-                          selectedBackup === b.path
-                            ? "bg-surface-dark border-brand-blue ring-1 ring-brand-blue text-ink-primary"
-                            : "bg-surface-dark/50 border-surface-border hover:border-ink-muted/60 text-ink-secondary"
-                        }`}
-                      >
-                        <div className="flex items-center space-x-2.5 truncate">
-                          {b.is_nas ? (
-                            <Server className="w-4 h-4 text-brand-blue flex-shrink-0" />
-                          ) : (
-                            <HardDrive className="w-4 h-4 text-brand-emerald flex-shrink-0" />
-                          )}
-                          <div className="truncate">
-                            <span className="font-mono font-medium block truncate">{b.filename}</span>
-                            <span className="text-[11px] text-ink-muted">{b.created_at}</span>
+                  <div className="ui-scroll max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                    {backups.map((b) => {
+                      const selected = selectedBackup === b.path;
+                      return (
+                        <button
+                          key={b.path}
+                          type="button"
+                          disabled={running}
+                          onClick={() => setSelectedBackup(b.path)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-[var(--ui-radius-btn)] border p-3 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            selected
+                              ? "border-accent bg-muted text-foreground ring-1 ring-accent"
+                              : "border-border/70 bg-muted/40 text-muted-foreground hover:border-foreground/25 hover:text-foreground"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {b.is_nas ? (
+                              <Server className="size-4 shrink-0 text-info-foreground" strokeWidth={1.75} />
+                            ) : (
+                              <HardDrive
+                                className="size-4 shrink-0 text-positive-foreground"
+                                strokeWidth={1.75}
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <span className="block truncate font-mono font-medium text-foreground">
+                                {b.filename}
+                              </span>
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {b.created_at}
+                              </span>
+                            </div>
                           </div>
-                        </div>
 
-                        <div className="text-right font-mono flex-shrink-0 ml-3">
-                          <span>{formatBytes(b.size_bytes)}</span>
-                          <span className="block text-[10px] text-ink-muted">
-                            {b.is_nas ? "NAS SMB" : "Local"}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                          <div className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
+                            <span className="font-mono font-medium text-foreground">
+                              {formatBytes(b.size_bytes)}
+                            </span>
+                            <Badge variant={b.is_nas ? "info" : "secondary"} className="px-1.5 py-0 text-[10px]">
+                              {b.is_nas ? "NAS" : "Local"}
+                            </Badge>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : (
-                  <div className="p-4 rounded-lg bg-surface-dark border border-surface-border text-center text-xs text-ink-muted">
+                  <div className="rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-6 text-center text-muted-foreground">
                     No backup archives found for this catalog.
                   </div>
                 )}
               </div>
 
-              {/* Progress Stepper & Bar */}
               {running && (
-                <div className="space-y-3 pt-2">
-                  <div className="flex justify-between items-center text-xs text-ink-secondary gap-2">
-                    <span className="font-medium text-brand-blue flex items-center gap-1.5 truncate">
-                      <Clock className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+                <div className="space-y-2 border-t border-border pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                      <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
                       <span className="truncate">
                         {cancelling
                           ? "Cancelling and cleaning up staging files..."
                           : progress?.message || "Restoring catalog..."}
                       </span>
                     </span>
-                    <div className="flex items-center gap-2 font-mono text-[11px] text-ink-muted flex-shrink-0">
-                      {progress && progress.total_bytes > 0 && (
+                    <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {progressPct !== null && progress && (
                         <span>
-                          {Math.min(
-                            100,
-                            Math.round((progress.bytes_processed / progress.total_bytes) * 100)
-                          )}
-                          % ({formatBytes(progress.bytes_processed)} /{" "}
+                          {progressPct}% ({formatBytes(progress.bytes_processed)} /{" "}
                           {formatBytes(progress.total_bytes)})
                         </span>
                       )}
                       {progress && progress.rate_mb_s > 0.05 && (
-                        <span className="text-brand-blue">{progress.rate_mb_s.toFixed(1)} MB/s</span>
+                        <span className="text-info-foreground">
+                          {progress.rate_mb_s.toFixed(1)} MB/s
+                        </span>
                       )}
                     </div>
                   </div>
-
-                  <div className="w-full h-2 rounded-full bg-surface-dark border border-surface-border overflow-hidden">
-                    {progress && progress.total_bytes > 0 ? (
-                      <div
-                        className="h-full bg-brand-blue transition-all duration-150 ease-out"
-                        style={{
-                          width: `${Math.min(100, Math.max(2, Math.round((progress.bytes_processed / progress.total_bytes) * 100)))}%`,
-                        }}
-                      />
-                    ) : (
-                      <div className="h-full bg-brand-blue animate-pulse w-full" />
-                    )}
-                  </div>
+                  {progressPct !== null ? (
+                    <Progress value={Math.max(2, progressPct)} className="h-2" />
+                  ) : (
+                    <Progress value={100} className="h-2 animate-pulse" />
+                  )}
                 </div>
               )}
             </>
           )}
 
-          {/* Success Report */}
           {report && (
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-brand-emerald/10 border border-brand-emerald/30 text-ink-primary flex items-start space-x-3">
-                <CheckCircle2 className="w-6 h-6 text-brand-emerald flex-shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="font-semibold text-sm">Catalog Restored Successfully</h3>
-                  <div className="text-xs text-ink-secondary mt-1 space-y-0.5">
-                    {report.lrcat_verified && (
-                      <p className="flex items-center gap-1.5 text-brand-emerald">
-                        <span>✓</span> SQLite catalog database verified (.lrcat)
-                      </p>
-                    )}
-                    {report.data_store_verified && (
-                      <p className="flex items-center gap-1.5 text-brand-emerald">
-                        <span>✓</span> RocksDB AI mask store verified ({report.data_file_count} files)
-                      </p>
-                    )}
-                    {report.blake3_verified && (
-                      <p className="flex items-center gap-1.5 text-brand-emerald">
-                        <span>✓</span> Archive BLAKE3 checksum verified
-                      </p>
-                    )}
-                    <p className="text-ink-muted pt-0.5">All preview caches preserved in place.</p>
-                  </div>
-                </div>
-              </div>
+            <div className="space-y-3">
+              <Alert variant="positive">
+                <CheckCircle2 className="size-4" strokeWidth={1.75} />
+                <AlertTitle className="text-sm font-semibold">
+                  Catalog Restored Successfully
+                </AlertTitle>
+                <AlertDescription className="space-y-0.5 text-xs">
+                  {report.lrcat_verified && <p>✓ SQLite catalog database verified (.lrcat)</p>}
+                  {report.data_store_verified && (
+                    <p className="tabular-nums">
+                      ✓ RocksDB AI mask store verified ({report.data_file_count} files)
+                    </p>
+                  )}
+                  {report.blake3_verified && <p>✓ Archive BLAKE3 checksum verified</p>}
+                  <p className="opacity-85">All preview caches preserved in place.</p>
+                </AlertDescription>
+              </Alert>
 
               {report.warning && (
-                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber text-xs flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{report.warning}</span>
-                </div>
+                <Alert variant="warning">
+                  <AlertTriangle className="size-4" strokeWidth={1.75} />
+                  <AlertDescription className="text-xs">{report.warning}</AlertDescription>
+                </Alert>
               )}
 
-              <div className="p-4 rounded-xl bg-surface-dark border border-surface-border space-y-2 text-xs">
+              <div className="space-y-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
                 <div>
-                  <span className="text-ink-muted block mb-1">Restored Database Files:</span>
-                  <ul className="space-y-1 font-mono text-brand-emerald">
+                  <span className="mb-1 block text-muted-foreground">Restored Database Files</span>
+                  <ul className="space-y-0.5 font-mono text-[11px] text-positive-foreground">
                     {report.restored_files.map((f) => (
-                      <li key={f} className="truncate">
+                      <li key={f} className="truncate" title={f}>
                         ✓ {f}
                       </li>
                     ))}
@@ -301,11 +322,13 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                 </div>
 
                 {report.quarantined_files.length > 0 && (
-                  <div className="pt-2 border-t border-surface-border/60">
-                    <span className="text-ink-muted block mb-1">Quarantined Original Files:</span>
-                    <ul className="space-y-1 font-mono text-brand-amber">
+                  <div className="border-t border-border/60 pt-2">
+                    <span className="mb-1 block text-muted-foreground">
+                      Quarantined Original Files
+                    </span>
+                    <ul className="space-y-0.5 font-mono text-[11px] text-warning-foreground">
                       {report.quarantined_files.map((f) => (
-                        <li key={f} className="truncate">
+                        <li key={f} className="truncate" title={f}>
                           ! {f}
                         </li>
                       ))}
@@ -316,44 +339,38 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
             </div>
           )}
 
-          {/* Cancelled Neutral Banner */}
           {cancelled && (
-            <div className="p-4 rounded-xl bg-surface-dark border border-surface-border text-ink-secondary flex items-start space-x-3">
-              <Ban className="w-5 h-5 text-ink-muted flex-shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-semibold text-sm text-ink-primary">
-                  Cancelled — temporary files cleaned up
-                </h3>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Restoration was cancelled before modifying your live catalog files.
-                </p>
-              </div>
-            </div>
+            <Alert variant="muted">
+              <Ban className="size-4" strokeWidth={1.75} />
+              <AlertTitle className="text-sm font-semibold text-foreground">
+                Cancelled — temporary files cleaned up
+              </AlertTitle>
+              <AlertDescription className="text-xs">
+                Restoration was cancelled before modifying your live catalog files.
+              </AlertDescription>
+            </Alert>
           )}
 
-          {/* Error Message */}
           {error && (
-            <div className="p-4 rounded-xl bg-brand-alert/15 border border-brand-alert/30 text-ink-primary space-y-2">
-              <div className="flex items-center space-x-2 text-brand-alert">
-                <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-                <h3 className="font-semibold text-sm">Restoration Failed</h3>
-              </div>
-              <p className="text-xs text-ink-secondary font-mono whitespace-pre-wrap">{error}</p>
-            </div>
+            <Alert variant="destructive">
+              <AlertTriangle className="size-4" strokeWidth={1.75} />
+              <AlertTitle className="text-sm font-semibold">Restoration Failed</AlertTitle>
+              <AlertDescription className="font-mono text-xs whitespace-pre-wrap">
+                {error}
+              </AlertDescription>
+            </Alert>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-end space-x-3">
+        <DialogFooter className="border-t border-border bg-muted/40 px-6 py-3.5">
           {report || error || cancelled ? (
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-primary text-xs font-semibold transition-colors"
-            >
+            <Button variant="outline" className="h-9" onClick={onClose}>
               Done
-            </button>
+            </Button>
           ) : running ? (
-            <button
+            <Button
+              variant="outline"
+              className="h-9"
               onClick={handleCancelOperation}
               disabled={cancelling || progress?.phase === "Promoting"}
               title={
@@ -361,35 +378,31 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                   ? "Finalizing live catalog swap — cannot cancel safely"
                   : "Cancel restoration and clean up staging files"
               }
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-brand-alert/20 border border-surface-border hover:border-brand-alert/40 text-ink-secondary hover:text-ink-primary text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
             >
-              <Ban className="w-3.5 h-3.5 text-brand-alert" />
+              <Ban className="size-4 text-destructive" strokeWidth={1.75} />
               {progress?.phase === "Promoting"
                 ? "Finalizing..."
                 : cancelling
                 ? "Cancelling..."
                 : "Cancel"}
-            </button>
+            </Button>
           ) : (
             <>
-              <button
-                onClick={onClose}
-                className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
-              >
+              <Button variant="outline" className="h-9" onClick={onClose}>
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
+                className="h-9"
                 onClick={handleStartRestore}
                 disabled={!selectedBackup}
-                className="px-5 py-2 rounded-lg bg-brand-blue hover:bg-brand-blue/90 text-white text-xs font-semibold transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="size-4" strokeWidth={1.75} />
                 Restore Selected Backup
-              </button>
+              </Button>
             </>
           )}
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

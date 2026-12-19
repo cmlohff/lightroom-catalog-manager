@@ -259,7 +259,7 @@ export function App() {
 
   return (
     <TooltipProvider>
-      <div className="min-h-screen flex flex-col bg-surface-canvas text-ink-primary transition-colors">
+      <div className="flex min-h-screen flex-col bg-background text-foreground transition-colors">
       <TopBar
         env={env}
         scanRoot={settings?.scan_root ?? ""}
@@ -353,7 +353,15 @@ export function App() {
       {isSettingsOpen && settings && (
         <SettingsModal
           settings={settings}
-          onClose={() => setIsSettingsOpen(false)}
+          onPreviewTheme={(preset, mode) => applyAndSyncTheme(preset, mode)}
+          onClose={() => {
+            // Revert live theme preview if the user closed without saving
+            applyAndSyncTheme(
+              normalizeThemePreset(settings.theme_preset),
+              normalizeThemeMode(settings.theme_mode)
+            );
+            setIsSettingsOpen(false);
+          }}
           onSave={handleSettingsSaved}
         />
       )}

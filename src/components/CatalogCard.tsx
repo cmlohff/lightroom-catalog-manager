@@ -19,6 +19,18 @@ import {
 } from "lucide-react";
 import { CatalogInfo } from "../types";
 import { formatBytes } from "../utils/format";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "./ui/card";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Separator } from "./ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 interface CatalogCardProps {
   catalog: CatalogInfo;
@@ -66,84 +78,95 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
     ? `NAS backup target (${nasTargetPath.trim()})`
     : "NAS backup target";
 
-  return (
-    <div
-      className={`bg-surface-card border rounded-xl p-5 shadow-sm hover:border-ink-muted/40 transition-all flex flex-col justify-between ${
-        isCheckedOutHere
-          ? "border-brand-blue/50"
-          : isCheckedOutElsewhere
-          ? "border-brand-amber/40"
-          : isCheckinPendingPull
-          ? "border-brand-emerald/50"
-          : "border-surface-border"
-      }`}
-    >
-      {/* Top Section */}
-      <div>
-        <div className="flex items-start justify-between mb-3 gap-2">
-          <div className="flex items-center space-x-2.5 min-w-0 flex-1">
-            <div
-              className={`p-2 rounded-lg border flex-shrink-0 ${
-                catalog.is_nas_only
-                  ? "bg-purple-500/10 text-purple-500 dark:text-purple-400 border-purple-500/20"
-                  : "bg-brand-blue/10 text-brand-blue border-brand-blue/20"
-              }`}
-            >
-              {catalog.is_nas_only ? (
-                <Server className="w-5 h-5" />
-              ) : (
-                <Database className="w-5 h-5" />
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-semibold text-base text-ink-primary tracking-tight flex items-center gap-2 truncate">
-                <span className="truncate">{catalog.catalog_name}</span>
-                {catalog.is_locked && (
-                  <span className="flex-shrink-0 flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-brand-amber/20 text-brand-amber border border-brand-amber/30">
-                    <Lock className="w-3 h-3" /> Locked
-                  </span>
-                )}
-              </h2>
-              <p
-                className="text-xs text-ink-muted font-mono truncate"
-                title={catalog.catalog_dir}
-              >
-                {catalog.is_nas_only ? `Target: ${catalog.catalog_dir}` : catalog.catalog_dir}
-              </p>
-            </div>
-          </div>
+  const borderTone = isCheckedOutHere
+    ? "border-info-foreground/35"
+    : isCheckedOutElsewhere
+    ? "border-warning-foreground/35"
+    : isCheckinPendingPull
+    ? "border-positive-foreground/35"
+    : "border-border";
 
-          <div className="flex items-center gap-1.5 flex-shrink-0">
-            {catalog.is_nas_only && (
-              <span className="text-[11px] px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-600 dark:text-purple-300 font-medium">
-                NAS Only
-              </span>
+  return (
+    <Card className={`gap-0 py-0 transition-colors hover:border-foreground/25 ${borderTone}`}>
+      {/* Header */}
+      <CardHeader className="gap-1.5 px-4 pt-4 pb-3">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <div
+            className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border ${
+              catalog.is_nas_only
+                ? "bg-info text-info-foreground"
+                : "bg-muted text-foreground"
+            }`}
+          >
+            {catalog.is_nas_only ? (
+              <Server className="size-4" strokeWidth={1.75} />
+            ) : (
+              <Database className="size-4" strokeWidth={1.75} />
             )}
-            {catalog.has_local_presets && (
-              <span
-                className="text-[11px] px-2 py-0.5 rounded bg-surface-dark border border-surface-border text-ink-secondary flex items-center gap-1"
-                title="Contains custom presets in 'Lightroom Settings/' folder"
-              >
-                <Sliders className="w-3 h-3 text-brand-emerald" /> Presets
-              </span>
-            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <CardTitle className="flex items-center gap-1.5 truncate text-[15px] font-semibold tracking-tight text-foreground">
+              <span className="truncate">{catalog.catalog_name}</span>
+              {catalog.is_locked && (
+                <Badge variant="warning" className="shrink-0 gap-1 px-1.5 py-0 text-[10px]">
+                  <Lock className="size-3" strokeWidth={1.75} />
+                  Locked
+                </Badge>
+              )}
+            </CardTitle>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                  {catalog.is_nas_only ? `Target: ${catalog.catalog_dir}` : catalog.catalog_dir}
+                </p>
+              </TooltipTrigger>
+              <TooltipContent side="top" className="max-w-sm break-all font-mono text-[11px]">
+                {catalog.catalog_dir}
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
-        {/* Checkout Status Banners */}
+        {(catalog.is_nas_only || catalog.has_local_presets) && (
+          <CardAction className="flex items-center gap-1">
+            {catalog.is_nas_only && (
+              <Badge variant="info" className="px-1.5 py-0.5 text-[10px]">
+                NAS Only
+              </Badge>
+            )}
+            {catalog.has_local_presets && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Badge variant="secondary" className="gap-1 border border-border px-1.5 py-0.5 text-[10px]">
+                    <Sliders className="size-3" strokeWidth={1.75} />
+                    Presets
+                  </Badge>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  Contains custom presets in Lightroom Settings/ folder
+                </TooltipContent>
+              </Tooltip>
+            )}
+          </CardAction>
+        )}
+      </CardHeader>
+
+      {/* Body */}
+      <CardContent className="flex-1 space-y-2.5 px-4 pb-3">
+        {/* Status Banners */}
         {isCheckedOutHere && (
-          <div className="mb-3 px-3 py-2 rounded-lg bg-brand-blue/10 border border-brand-blue/35 text-brand-blue text-xs space-y-0.5">
+          <div className="space-y-0.5 rounded-[var(--ui-radius-btn)] border border-info-foreground/20 bg-info px-2.5 py-2 text-xs text-info-foreground">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold flex items-center gap-1.5 text-ink-primary">
-                <Laptop className="w-3.5 h-3.5 text-brand-blue flex-shrink-0" />
+              <span className="flex items-center gap-1.5 font-medium">
+                <Laptop className="size-3.5 shrink-0" strokeWidth={1.75} />
                 Checked Out to This PC
               </span>
-              <span className="text-[10px] text-ink-secondary font-mono">
+              <span className="font-mono text-[10px] tabular-nums opacity-85">
                 {formatShortDate(status.lease.checked_out_at)}
               </span>
             </div>
             {status.lease.note && (
-              <p className="text-[11px] text-ink-secondary truncate" title={status.lease.note}>
+              <p className="truncate text-[11px] opacity-85" title={status.lease.note}>
                 Note: {status.lease.note}
               </p>
             )}
@@ -151,26 +174,18 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
         )}
 
         {isCheckedOutElsewhere && (
-          <div className="mb-3 px-3 py-2 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber text-xs space-y-1">
+          <div className="space-y-1 rounded-[var(--ui-radius-btn)] border border-warning-foreground/20 bg-warning px-2.5 py-2 text-xs text-warning-foreground">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-medium flex items-center gap-1.5 min-w-0">
-                <Lock className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                <Lock className="size-3.5 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">
-                  Checked Out to{" "}
-                  <strong className="text-ink-primary">{status.lease.checked_out_by_name}</strong> (
-                  {formatShortDate(status.lease.checked_out_at)})
+                  {status.lease.checked_out_by_name} ({formatShortDate(status.lease.checked_out_at)})
                 </span>
               </span>
-              <button
-                onClick={() => onForceRelease(catalog)}
-                className="text-[11px] underline text-ink-secondary hover:text-ink-primary flex items-center gap-0.5 flex-shrink-0"
-                title="Emergency lease recovery"
-              >
-                <Unlock className="w-3 h-3" /> Force Release
-              </button>
+              <span className="shrink-0 font-mono text-[10px] uppercase opacity-80">Leased</span>
             </div>
             {status.lease.note && (
-              <p className="text-[11px] text-ink-secondary truncate" title={status.lease.note}>
+              <p className="truncate text-[11px] opacity-85" title={status.lease.note}>
                 Trip: {status.lease.note}
               </p>
             )}
@@ -178,151 +193,198 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
         )}
 
         {isCheckinPendingPull && (
-          <div className="mb-3 px-3 py-2 rounded-lg bg-brand-emerald/15 border border-brand-emerald/35 text-brand-emerald text-xs flex items-center justify-between gap-2">
-            <span className="font-medium truncate">
-              New Check-In from{" "}
-              <strong className="text-ink-primary">{status.checkin.checked_in_by_name}</strong>
+          <div className="flex items-center justify-between gap-2 rounded-[var(--ui-radius-btn)] border border-positive-foreground/20 bg-positive px-2.5 py-2 text-xs text-positive-foreground">
+            <span className="truncate font-medium">
+              Check-In from {status.checkin.checked_in_by_name}
             </span>
-            <button
+            <Button
+              size="xs"
+              variant="secondary"
               onClick={() => onPullCheckin(catalog)}
               disabled={disabled || catalog.is_locked || !nasReachable}
-              className="px-2.5 py-1 rounded bg-brand-emerald hover:bg-brand-emerald/90 text-black font-semibold text-[11px] flex items-center gap-1 flex-shrink-0 disabled:opacity-40"
+              className="shrink-0 gap-1"
             >
-              <Download className="w-3 h-3" /> Pull Latest
-            </button>
+              <Download className="size-3.5" strokeWidth={1.75} />
+              Pull Latest
+            </Button>
           </div>
         )}
 
-        {/* Pending Deferred NAS Push Notice */}
         {!catalog.is_nas_only && nasReachable && catalog.pending_nas_push_count > 0 && (
           <button
             type="button"
             onClick={() => onViewBackups(catalog)}
-            className="w-full mb-3 px-3 py-1.5 rounded-lg bg-brand-blue/10 hover:bg-brand-blue/20 border border-brand-blue/30 text-brand-blue text-xs flex items-center justify-between transition-colors text-left"
+            className="flex w-full items-center justify-between rounded-[var(--ui-radius-btn)] border border-info-foreground/20 bg-info px-2.5 py-1.5 text-left text-xs text-info-foreground transition-opacity hover:opacity-90"
           >
-            <span className="flex items-center gap-1.5 font-medium">
-              <CloudUpload className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="flex items-center gap-1.5 font-medium tabular-nums">
+              <CloudUpload className="size-3.5 shrink-0" strokeWidth={1.75} />
               {catalog.pending_nas_push_count === 1
-                ? "1 local backup pending NAS sync"
-                : `${catalog.pending_nas_push_count} local backups pending NAS sync`}
+                ? "1 backup pending NAS sync"
+                : `${catalog.pending_nas_push_count} backups pending NAS sync`}
             </span>
-            <span className="underline text-[11px] font-semibold">Push</span>
+            <span className="text-[11px] font-semibold underline">Push</span>
           </button>
         )}
 
-        {/* Quarantine Notice */}
         {catalog.quarantined_files_exist && (
-          <div className="mb-3 px-3 py-1.5 rounded-lg bg-brand-amber/10 border border-brand-amber/20 text-brand-amber text-xs flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5" />
-              Previous quarantined files exist
+          <div className="flex items-center justify-between rounded-[var(--ui-radius-btn)] border border-warning-foreground/20 bg-warning px-2.5 py-1.5 text-xs text-warning-foreground">
+            <span className="flex items-center gap-1.5 font-medium">
+              <AlertCircle className="size-3.5 shrink-0" strokeWidth={1.75} />
+              Quarantined files exist
             </span>
             <button
+              type="button"
               onClick={() => onViewBackups(catalog)}
-              className="underline font-medium hover:text-ink-primary"
+              className="text-[11px] font-semibold underline hover:opacity-80"
             >
               Manage
             </button>
           </div>
         )}
 
-        {/* Metrics Grid */}
-        {!catalog.is_nas_only ? (
-          <div className="grid grid-cols-2 gap-2.5 my-3 text-xs">
-            <div
-              className="p-2.5 rounded-lg bg-surface-dark/70 border border-surface-border cursor-help"
-              title="Total database core size (.lrcat SQLite database and .lrcat-data AI mask store). Backed up and verified."
-            >
-              <span className="text-ink-muted block mb-0.5">Database Size</span>
-              <span className="font-mono font-semibold text-ink-primary">
-                {formatBytes(totalDbBytes)}
-              </span>
-            </div>
+        {/* Recessed Metric Grid */}
+        <div className="grid grid-cols-2 gap-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-2.5 text-xs">
+          {!catalog.is_nas_only ? (
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="min-w-0 cursor-help">
+                    <span className="block text-[11px] text-muted-foreground">Core DB</span>
+                    <span className="font-mono text-[13px] font-semibold tabular-nums text-foreground">
+                      {formatBytes(totalDbBytes)}
+                    </span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  .lrcat SQLite database + .lrcat-data AI mask store (backed up &amp; verified)
+                </TooltipContent>
+              </Tooltip>
 
-            <div
-              className="p-2.5 rounded-lg bg-surface-dark/70 border border-surface-border cursor-help"
-              title="Disposable .lrdata preview caches. Excluded from backups to save gigabytes of space; automatically regenerated by Lightroom on demand."
-            >
-              <span className="text-ink-muted block mb-0.5 flex items-center gap-1">
-                <EyeOff className="w-3 h-3 text-brand-amber" /> Preview Caches
-              </span>
-              <span className="font-mono text-ink-secondary flex items-center gap-1">
-                {formatBytes(catalog.preview_size_bytes)}
-                <span className="text-[10px] text-brand-emerald px-1 rounded bg-brand-emerald/10 border border-brand-emerald/20">
-                  Excluded
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="min-w-0 cursor-help">
+                    <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <EyeOff className="size-3" strokeWidth={1.75} />
+                      Previews
+                    </span>
+                    <span className="flex items-center gap-1 font-mono text-[13px] font-medium tabular-nums text-foreground">
+                      {formatBytes(catalog.preview_size_bytes)}
+                    </span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  Disposable .lrdata preview caches — excluded from backups to save space
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="min-w-0 border-t border-border/60 pt-2">
+                    <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <HardDrive className="size-3" strokeWidth={1.75} />
+                      Local Backups
+                    </span>
+                    <span className="font-mono text-[13px] font-semibold tabular-nums text-foreground">
+                      {catalog.local_backup_count}
+                    </span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  Local backups stored in Backups/ subfolder
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="min-w-0 border-t border-border/60 pt-2">
+                    <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <Server className="size-3" strokeWidth={1.75} />
+                      NAS Backups
+                    </span>
+                    <span className="font-mono text-[13px] font-semibold tabular-nums text-foreground">
+                      {catalog.nas_backup_count}
+                    </span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="top">{nasTooltip}</TooltipContent>
+              </Tooltip>
+            </>
+          ) : (
+            <>
+              <div className="col-span-2 flex items-center justify-between gap-2 pb-1.5">
+                <span className="text-[11px] text-muted-foreground">
+                  Available on NAS for checkout
                 </span>
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="my-3 p-2.5 rounded-lg bg-surface-dark/70 border border-surface-border text-xs text-ink-secondary flex items-center justify-between">
-            <span className="text-ink-muted">Available on NAS for checkout</span>
-            {catalog.nas_smart_previews_available && (
-              <span className="text-[11px] text-brand-blue flex items-center gap-1 font-mono">
-                <Layers className="w-3 h-3" />
-                SP {formatBytes(catalog.nas_smart_previews_size_bytes)}
-              </span>
-            )}
-          </div>
-        )}
+                {catalog.nas_smart_previews_available && (
+                  <Badge variant="info" className="gap-1 font-mono text-[10px] tabular-nums">
+                    <Layers className="size-3" strokeWidth={1.75} />
+                    SP {formatBytes(catalog.nas_smart_previews_size_bytes)}
+                  </Badge>
+                )}
+              </div>
+              <div className="border-t border-border/60 pt-2">
+                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <Server className="size-3" strokeWidth={1.75} />
+                  NAS Backups
+                </span>
+                <span className="font-mono text-[13px] font-semibold tabular-nums text-foreground">
+                  {catalog.nas_backup_count}
+                </span>
+              </div>
+              <div className="border-t border-border/60 pt-2">
+                <span className="block text-[11px] text-muted-foreground">Latest Archive</span>
+                <span className="font-mono text-[12px] tabular-nums text-foreground">
+                  {catalog.last_modified.split(" ")[0]}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
 
-        {/* Smart Previews Indicator for Local Catalogs */}
-        {!catalog.is_nas_only &&
-          (catalog.smart_previews_size_bytes > 0 || catalog.nas_smart_previews_available) && (
-            <div className="mb-2.5 flex items-center justify-between text-[11px] text-ink-muted px-1">
-              <span className="flex items-center gap-1">
-                <Layers className="w-3 h-3 text-brand-blue" />
-                Smart Previews:
-                <strong className="font-mono text-ink-secondary ml-0.5">
+        {/* Smart Previews & Last Modified Meta */}
+        {!catalog.is_nas_only && (
+          <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-muted-foreground">
+            {catalog.smart_previews_size_bytes > 0 || catalog.nas_smart_previews_available ? (
+              <span className="flex min-w-0 items-center gap-1 truncate tabular-nums">
+                <Layers className="size-3 shrink-0" strokeWidth={1.75} />
+                <span className="truncate font-mono">
+                  SP{" "}
                   {catalog.smart_previews_size_bytes > 0
                     ? formatBytes(catalog.smart_previews_size_bytes)
-                    : "None locally"}
-                </strong>
-              </span>
-              {catalog.nas_smart_previews_available && (
-                <span className="text-brand-blue font-mono">
-                  NAS bundle ({formatBytes(catalog.nas_smart_previews_size_bytes)})
+                    : "NAS only"}
                 </span>
-              )}
-            </div>
-          )}
-
-        {/* Backup Status Counters */}
-        <div className="flex items-center justify-between text-xs text-ink-muted pt-2 border-t border-surface-border/60">
-          <div className="flex items-center gap-3">
-            {!catalog.is_nas_only && (
-              <span className="flex items-center gap-1" title="Local Backups stored in <CatalogDir>/Backups/">
-                <HardDrive className="w-3.5 h-3.5 text-ink-muted" />
-                <strong className="text-ink-primary font-mono">{catalog.local_backup_count}</strong> local
               </span>
+            ) : (
+              <span>No Smart Previews</span>
             )}
-            <span className="flex items-center gap-1" title={nasTooltip}>
-              <Server className="w-3.5 h-3.5 text-ink-muted" />
-              <strong className="text-ink-primary font-mono">{catalog.nas_backup_count}</strong> NAS
+            <span className="shrink-0 font-mono tabular-nums">
+              {catalog.last_modified.split(" ")[0]}
             </span>
           </div>
-          <span className="text-[11px] text-ink-muted">
-            {catalog.is_nas_only ? "NAS Backup:" : "Edited:"} {catalog.last_modified.split(" ")[0]}
-          </span>
-        </div>
-      </div>
+        )}
+      </CardContent>
 
-      {/* Action Buttons */}
-      <div className="mt-4 pt-3 border-t border-surface-border flex flex-wrap items-center justify-between gap-2">
+      <Separator />
+
+      {/* Footer Actions */}
+      <CardFooter className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         {catalog.is_nas_only ? (
           <>
-            <button
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
               onClick={() => onViewBackups(catalog)}
-              className="px-3 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1.5 transition-colors"
             >
-              <History className="w-3.5 h-3.5 text-ink-muted" />
+              <History className="size-4" strokeWidth={1.75} />
               Backups
-            </button>
+            </Button>
 
-            <button
+            <Button
+              size="sm"
+              className="h-8 text-xs"
               onClick={() => onCheckout(catalog)}
               disabled={!canCheckout || isCheckedOutElsewhere}
-              className="px-4 py-1.5 rounded-lg bg-brand-blue hover:bg-brand-blue/90 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
               title={
                 isCheckedOutElsewhere
                   ? "Catalog is checked out to another machine"
@@ -331,35 +393,40 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                   : "Check out this catalog to this PC"
               }
             >
-              <CloudDownload className="w-3.5 h-3.5" />
+              <CloudDownload className="size-4" strokeWidth={1.75} />
               Check Out to This PC
-            </button>
+            </Button>
           </>
         ) : isCheckedOutHere ? (
           <>
-            <div className="flex items-center space-x-2">
-              <button
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 px-2.5 text-xs"
                 onClick={() => onViewBackups(catalog)}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors"
               >
-                <History className="w-3.5 h-3.5 text-ink-muted" />
+                <History className="size-4" strokeWidth={1.75} />
                 Backups
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                 onClick={() => onSnapshot(catalog)}
                 disabled={disabled || catalog.is_locked}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Create a local travel snapshot while checked out"
               >
-                <Archive className="w-3.5 h-3.5 text-brand-emerald" />
-                Travel Snapshot
-              </button>
+                <Archive className="size-4" strokeWidth={1.75} />
+                Travel
+              </Button>
             </div>
 
-            <button
+            <Button
+              size="sm"
+              className="h-8 text-xs"
               onClick={() => onCheckin(catalog)}
               disabled={disabled || catalog.is_locked || !nasReachable}
-              className="px-3.5 py-1.5 rounded-lg bg-brand-blue hover:bg-brand-blue/90 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
               title={
                 !nasReachable
                   ? "Connect to NAS to check in your changes"
@@ -368,25 +435,28 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                   : "Upload changes to NAS and release checkout lease"
               }
             >
-              <CloudUpload className="w-3.5 h-3.5" />
+              <CloudUpload className="size-4" strokeWidth={1.75} />
               Check In
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <div className="flex items-center space-x-1.5">
-              <button
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 px-2.5 text-xs"
                 onClick={() => onViewBackups(catalog)}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors"
               >
-                <History className="w-3.5 h-3.5 text-ink-muted" />
+                <History className="size-4" strokeWidth={1.75} />
                 Backups
-              </button>
-
-              <button
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 px-2.5 text-xs"
                 onClick={() => onRestore(catalog)}
                 disabled={disabled || catalog.is_locked || isCheckedOutElsewhere}
-                className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title={
                   isCheckedOutElsewhere
                     ? "Disabled while checked out on another machine"
@@ -395,33 +465,51 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                     : "Restore from backup"
                 }
               >
-                <RotateCcw className="w-3.5 h-3.5 text-brand-blue" />
+                <RotateCcw className="size-4" strokeWidth={1.75} />
                 Restore
-              </button>
-
+              </Button>
               {status.state === "Available" && (
-                <button
-                  onClick={() => onCheckout(catalog)}
-                  disabled={!canCheckout}
-                  className="px-2.5 py-1.5 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium flex items-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                  title={
-                    !nasReachable
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => onCheckout(catalog)}
+                      disabled={!canCheckout}
+                      aria-label="Check Out"
+                    >
+                      <CloudDownload className="size-4" strokeWidth={1.75} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    {!nasReachable
                       ? "Connect to NAS to check out"
                       : catalog.nas_backup_count === 0
                       ? "Create a NAS snapshot first before checking out"
-                      : "Acquire NAS checkout lease for this PC"
-                  }
+                      : "Acquire NAS checkout lease for this PC"}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+              {isCheckedOutElsewhere && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 px-2 text-xs text-muted-foreground hover:text-destructive"
+                  onClick={() => onForceRelease(catalog)}
+                  title="Emergency lease recovery"
                 >
-                  <CloudDownload className="w-3.5 h-3.5 text-brand-blue" />
-                  Check Out
-                </button>
+                  <Unlock className="size-3.5" strokeWidth={1.75} />
+                  Force Release
+                </Button>
               )}
             </div>
 
-            <button
+            <Button
+              size="sm"
+              className="h-8 text-xs"
               onClick={() => onSnapshot(catalog)}
               disabled={disabled || catalog.is_locked || isCheckedOutElsewhere}
-              className="px-3.5 py-1.5 rounded-lg bg-brand-emerald hover:bg-brand-emerald/90 text-black text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
               title={
                 isCheckedOutElsewhere
                   ? "Disabled while checked out on another machine"
@@ -430,12 +518,12 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                   : "Create verified backup snapshot"
               }
             >
-              <Archive className="w-3.5 h-3.5" />
-              Snapshot
-            </button>
+              <Archive className="size-4" strokeWidth={1.75} />
+              Snapshot Now
+            </Button>
           </>
         )}
-      </div>
-    </div>
+      </CardFooter>
+    </Card>
   );
 };

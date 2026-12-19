@@ -17,6 +17,8 @@ const badgeVariants = cva(
           "border-transparent bg-positive text-positive-foreground",
         warning:
           "border-transparent bg-warning text-warning-foreground",
+        info:
+          "border-transparent bg-info text-info-foreground",
         negative:
           "border-transparent bg-alert text-alert-foreground",
         outline:

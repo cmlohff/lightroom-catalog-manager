@@ -13,25 +13,6 @@
 @import "./ui-kit/themes/darkroom.css";
 @import "./ui-kit/themes/antigravity.css";
 
-/* Compatibility aliases for existing Phase 1–5 screens until Phase 6B migration */
-@theme inline {
-  --color-surface-dark: var(--ui-bg);
-  --color-surface-canvas: var(--ui-bg);
-  --color-surface-card: var(--ui-surface);
-  --color-surface-elevated: var(--ui-surface-subtle);
-  --color-surface-border: var(--ui-border);
-  --color-surface-light: var(--ui-bg);
-  --color-surface-card-light: var(--ui-surface);
-  --color-surface-border-light: var(--ui-border);
-  --color-ink-primary: var(--ui-text);
-  --color-ink-secondary: color-mix(in srgb, var(--ui-text) 78%, var(--ui-text-muted));
-  --color-ink-muted: var(--ui-text-muted);
-  --color-brand-emerald: #2ECC71;
-  --color-brand-alert: #E74C3C;
-  --color-brand-blue: #3498DB;
-  --color-brand-amber: #F39C12;
-}
-
 @layer base {
   * {
     border-color: var(--ui-border);

@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  X,
   Settings,
   Folder,
   Server,
@@ -15,22 +14,94 @@ import {
   ChevronDown,
   ChevronRight,
   RefreshCw,
+  Palette,
+  Sun,
+  Moon,
+  Check,
+  AlertTriangle,
 } from "lucide-react";
-import { AppSettings } from "../types";
+import { AppSettings, ThemeMode, ThemePreset } from "../types";
 import { api } from "../services/ipc";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Alert, AlertDescription } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Slider } from "./ui/slider";
+import { toast } from "./ui/sonner";
+import { cn } from "@/lib/utils";
 
 interface SettingsModalProps {
   settings: AppSettings;
+  onPreviewTheme?: (preset: ThemePreset, mode: ThemeMode) => void;
   onClose: () => void;
   onSave: (newSettings: AppSettings) => void;
 }
 
+interface PresetOption {
+  id: ThemePreset;
+  label: string;
+  description: string;
+  swatches: Record<ThemeMode, { bg: string; surface: string; accent: string; border: string }>;
+}
+
+const PRESET_OPTIONS: PresetOption[] = [
+  {
+    id: "darkroom",
+    label: "Darkroom",
+    description: "Deep obsidian with amber safelight accent",
+    swatches: {
+      dark: { bg: "#0A0A0A", surface: "#121212", accent: "#E5A032", border: "#2B2B2B" },
+      light: { bg: "#FAFAFA", surface: "#F2F2F2", accent: "#8C4F00", border: "#CCCCCC" },
+    },
+  },
+  {
+    id: "charcoal",
+    label: "Charcoal",
+    description: "Neutral graphite with cool blue accent",
+    swatches: {
+      dark: { bg: "#111215", surface: "#1E2025", accent: "#60A5FA", border: "#343841" },
+      light: { bg: "#F3F4F6", surface: "#FFFFFF", accent: "#2563EB", border: "#D1D5DB" },
+    },
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    description: "Crisp carbon black with cobalt accent",
+    swatches: {
+      dark: { bg: "#070708", surface: "#14151A", accent: "#2F71E3", border: "#292C36" },
+      light: { bg: "#F5F6F8", surface: "#FFFFFF", accent: "#2F71E3", border: "#DFE2E8" },
+    },
+  },
+  {
+    id: "neutral",
+    label: "Neutral",
+    description: "Classic slate neutral desktop palette",
+    swatches: {
+      dark: { bg: "#111317", surface: "#1A1D23", accent: "#60A5FA", border: "#2C313C" },
+      light: { bg: "#F8FAFC", surface: "#FFFFFF", accent: "#2563EB", border: "#E2E8F0" },
+    },
+  },
+];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings: initialSettings,
+  onPreviewTheme,
   onClose,
   onSave,
 }) => {
   const [settings, setSettings] = useState<AppSettings>(initialSettings);
+  const [activeTab, setActiveTab] = useState("general");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState(false);
@@ -85,11 +156,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleThemeSelect = (preset: ThemePreset, mode: ThemeMode) => {
+    setSettings((prev) => ({
+      ...prev,
+      theme_preset: preset,
+      theme_mode: mode,
+      dark_mode: mode === "dark",
+    }));
+    onPreviewTheme?.(preset, mode);
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setError(null);
     try {
       await api.updateSettings(settings);
+      toast.success("Settings saved");
       onSave(settings);
       onClose();
     } catch (err: any) {
@@ -100,410 +182,553 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleResetDefaults = () => {
-    setSettings({
+    const next: AppSettings = {
       scan_root: "",
       nas_target_path: "",
       retention_count: 3,
       zstd_compression_level: 3,
       auto_prune_after_snapshot: true,
-      dark_mode: initialSettings.dark_mode,
-      theme_preset: initialSettings.theme_preset,
-      theme_mode: initialSettings.theme_mode,
+      dark_mode: true,
+      theme_preset: "darkroom",
+      theme_mode: "dark",
       machine_id: initialSettings.machine_id,
       machine_name: initialSettings.machine_name,
       sync_presets_include_modules: false,
       backup_machine_preferences: true,
       presets_retention_count: 5,
-    });
+    };
+    setSettings(next);
+    onPreviewTheme?.(next.theme_preset, next.theme_mode);
+    toast.info("Defaults restored — save to apply");
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col">
+    <Dialog
+      open={true}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+    >
+      <DialogContent
+        showCloseButton={!saving}
+        onInteractOutside={(e) => {
+          if (saving) e.preventDefault();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (saving) e.preventDefault();
+        }}
+        className="max-w-xl gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-xl"
+      >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-surface-border flex items-center justify-between">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-lg bg-surface-dark border border-surface-border text-ink-secondary">
-              <Settings className="w-5 h-5" />
+        <DialogHeader className="border-b border-border px-6 py-4 pr-12">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-muted text-foreground">
+              <Settings className="size-5" strokeWidth={1.75} />
             </div>
             <div>
-              <h2 className="font-semibold text-base text-ink-primary">Application Settings</h2>
-              <p className="text-xs text-ink-muted">Configure directories, targets, and retention policies</p>
+              <DialogTitle className="text-[15px] font-semibold">Application Settings</DialogTitle>
+              <DialogDescription className="text-xs">
+                Directories, retention policies, preset sync, and appearance
+              </DialogDescription>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-dark transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        </DialogHeader>
 
-        {/* Body */}
-        <div className="p-6 space-y-5 text-xs max-h-[75vh] overflow-y-auto">
-          {error && (
-            <div className="p-3 rounded-lg bg-brand-alert/15 border border-brand-alert/30 text-brand-alert">
-              {error}
-            </div>
-          )}
-
-          {/* Machine Identity */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-ink-secondary flex items-center gap-1.5">
-              <Monitor className="w-3.5 h-3.5 text-brand-blue" />
-              Machine Name (Multi-PC Check-Out Identity)
-            </label>
-            <input
-              type="text"
-              value={settings.machine_name}
-              onChange={(e) => setSettings({ ...settings, machine_name: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted focus:outline-none focus:border-brand-blue"
-              placeholder="e.g. Studio-Desktop or Travel-Laptop"
-            />
-            <p className="text-[11px] text-ink-muted font-mono">
-              Machine ID: {settings.machine_id}
-            </p>
+        {/* Tabbed Form */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-0">
+          <div className="border-b border-border bg-muted/50 px-6 pt-2">
+            <TabsList variant="line" className="h-9 w-full justify-start gap-4 overflow-x-auto">
+              <TabsTrigger value="general" className="px-1 text-xs">
+                General &amp; Paths
+              </TabsTrigger>
+              <TabsTrigger value="backup" className="px-1 text-xs">
+                Backup &amp; Retention
+              </TabsTrigger>
+              <TabsTrigger value="presets" className="px-1 text-xs">
+                Global Presets
+              </TabsTrigger>
+              <TabsTrigger value="appearance" className="px-1 text-xs">
+                Appearance &amp; Logs
+              </TabsTrigger>
+            </TabsList>
           </div>
 
-          {/* Local Scan Root */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-ink-secondary flex items-center gap-1.5">
-              <Folder className="w-3.5 h-3.5 text-brand-blue" />
-              Default Catalog Directory (Local Scan Root)
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={settings.scan_root}
-                onChange={(e) => setSettings({ ...settings, scan_root: e.target.value })}
-                className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted font-mono focus:outline-none focus:border-brand-blue"
-                placeholder="e.g. C:\Users\You\Pictures\Lightroom"
-              />
-              <button
-                type="button"
-                onClick={() => handleBrowseFolder("scan_root", "Select Lightroom Catalog Folder")}
-                className="px-3 py-2 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary font-medium flex items-center gap-1.5 flex-shrink-0 transition-colors"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                Browse...
-              </button>
-            </div>
-            <p className="text-[11px] text-ink-muted">
-              The root folder scanned for active catalog folders containing{" "}
-              <code className="text-ink-secondary font-mono">*.lrcat</code>.
-            </p>
-          </div>
+          <div className="ui-scroll h-[380px] overflow-y-auto px-6 py-5 text-xs">
+            {error && (
+              <Alert variant="destructive" className="mb-4">
+                <AlertTriangle className="size-4" strokeWidth={1.75} />
+                <AlertDescription className="font-mono text-xs">{error}</AlertDescription>
+              </Alert>
+            )}
 
-          {/* NAS Target Path */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-ink-secondary flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-brand-emerald" />
-              NAS Backup Target Path (SMB Mapped Drive or UNC Share)
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={settings.nas_target_path}
-                onChange={(e) => setSettings({ ...settings, nas_target_path: e.target.value })}
-                className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-surface-dark border border-surface-border text-ink-primary placeholder-ink-muted font-mono focus:outline-none focus:border-brand-blue"
-                placeholder="e.g. \\server\share\lightroom-backups"
-              />
-              <button
-                type="button"
-                onClick={() => handleBrowseFolder("nas_target_path", "Select NAS Backup Target Folder")}
-                className="px-3 py-2 rounded-lg bg-surface-dark hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary font-medium flex items-center gap-1.5 flex-shrink-0 transition-colors"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                Browse...
-              </button>
-            </div>
-            <p className="text-[11px] text-ink-muted">
-              Supports mapped drive letters or direct UNC paths (
-              <code className="text-ink-secondary font-mono">\\server\share\...</code>).
-            </p>
-          </div>
-
-          {/* Retention Count Limit */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-ink-secondary flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-brand-amber" />
-                Retention Policy: Keep Latest Copies per Catalog
-              </span>
-              <span className="font-mono text-ink-primary font-bold">
-                {settings.retention_count} backups
-              </span>
-            </label>
-            <input
-              type="range"
-              min="1"
-              max="10"
-              value={settings.retention_count}
-              onChange={(e) =>
-                setSettings({ ...settings, retention_count: parseInt(e.target.value) || 3 })
-              }
-              className="w-full accent-brand-emerald cursor-pointer"
-            />
-            <div className="flex justify-between text-[11px] text-ink-muted">
-              <span>1 backup</span>
-              <span>3 (Default)</span>
-              <span>10 backups</span>
-            </div>
-          </div>
-
-          {/* Zstandard Compression Level */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="font-semibold text-ink-secondary">
-                Zstandard Multi-threaded Compression
-              </label>
-              <span className="font-mono text-brand-blue font-bold px-2 py-0.5 rounded bg-brand-blue/10 border border-brand-blue/30 text-[11px]">
-                Level {settings.zstd_compression_level}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setSettings({ ...settings, zstd_compression_level: 1 })}
-                className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
-                  settings.zstd_compression_level === 1
-                    ? "bg-brand-blue/15 border-brand-blue text-ink-primary shadow-sm"
-                    : "bg-surface-dark border-surface-border text-ink-muted hover:text-ink-primary"
-                }`}
-              >
-                <div className="font-semibold text-[11px]">Fastest</div>
-                <div className="text-[10px] text-ink-muted font-mono">Level 1</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSettings({ ...settings, zstd_compression_level: 3 })}
-                className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
-                  settings.zstd_compression_level === 3
-                    ? "bg-brand-blue/15 border-brand-blue text-ink-primary shadow-sm"
-                    : "bg-surface-dark border-surface-border text-ink-muted hover:text-ink-primary"
-                }`}
-              >
-                <div className="font-semibold text-[11px]">Balanced</div>
-                <div className="text-[10px] text-ink-muted font-mono">Level 3 (Default)</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSettings({ ...settings, zstd_compression_level: 9 })}
-                className={`py-1.5 px-2 rounded-lg border text-center transition-all ${
-                  settings.zstd_compression_level === 9
-                    ? "bg-brand-blue/15 border-brand-blue text-ink-primary shadow-sm"
-                    : "bg-surface-dark border-surface-border text-ink-muted hover:text-ink-primary"
-                }`}
-              >
-                <div className="font-semibold text-[11px]">Maximum</div>
-                <div className="text-[10px] text-ink-muted font-mono">Level 9</div>
-              </button>
-            </div>
-
-            <input
-              type="range"
-              min="1"
-              max="9"
-              value={settings.zstd_compression_level}
-              onChange={(e) =>
-                setSettings({ ...settings, zstd_compression_level: parseInt(e.target.value) || 3 })
-              }
-              className="w-full accent-brand-blue cursor-pointer mt-1"
-            />
-            <p className="text-[11px] text-ink-muted">
-              Compression runs across all available CPU cores using native Zstandard multithreading (
-              <code className="text-ink-secondary font-mono">zstdmt</code>).
-            </p>
-          </div>
-
-          {/* Auto-Prune Checkbox */}
-          <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
-            <input
-              type="checkbox"
-              id="autoPrune"
-              checked={settings.auto_prune_after_snapshot}
-              onChange={(e) =>
-                setSettings({ ...settings, auto_prune_after_snapshot: e.target.checked })
-              }
-              className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
-            />
-            <div>
-              <label htmlFor="autoPrune" className="font-semibold text-ink-primary block cursor-pointer">
-                Automatically prune expired backups after each snapshot
-              </label>
-              <p className="text-[11px] text-ink-muted">
-                When enabled, local and NAS backups exceeding your retention limit (
-                {settings.retention_count}) will be automatically cleaned up.
-              </p>
-            </div>
-          </div>
-
-          {/* Global Presets & Settings */}
-          <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-3">
-            <div className="flex items-center gap-1.5 text-ink-primary font-semibold">
-              <Layers className="w-3.5 h-3.5 text-brand-blue" />
-              <span>Global Presets &amp; Settings</span>
-            </div>
-
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.backup_machine_preferences}
-                onChange={(e) =>
-                  setSettings({ ...settings, backup_machine_preferences: e.target.checked })
-                }
-                className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
-              />
-              <div>
-                <span className="font-medium text-ink-primary block">
-                  Back up per-machine Lightroom preferences
-                </span>
-                <span className="text-[11px] text-ink-muted">
-                  Saves <code className="font-mono text-ink-secondary">Lightroom\Preferences\</code>{" "}
-                  per PC on NAS for disaster recovery only (never synced across machines).
-                </span>
+            {/* Tab 1: General & Paths */}
+            <TabsContent value="general" className="mt-0 space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="machineName" className="text-xs font-semibold text-foreground">
+                  <Monitor className="size-3.5 text-info-foreground" strokeWidth={1.75} />
+                  Machine Name (Multi-PC Check-Out Identity)
+                </Label>
+                <Input
+                  id="machineName"
+                  type="text"
+                  value={settings.machine_name}
+                  onChange={(e) => setSettings({ ...settings, machine_name: e.target.value })}
+                  className="h-8 bg-card text-xs"
+                  placeholder="e.g. Studio-Desktop or Travel-Laptop"
+                />
+                <p className="font-mono text-[11px] text-muted-foreground">
+                  Machine ID: {settings.machine_id}
+                </p>
               </div>
-            </label>
 
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.sync_presets_include_modules}
-                onChange={(e) =>
-                  setSettings({ ...settings, sync_presets_include_modules: e.target.checked })
-                }
-                className="mt-0.5 rounded border-surface-border text-brand-blue focus:ring-0"
-              />
-              <div>
-                <span className="font-medium text-ink-primary block">
-                  Include third-party plugins (<code className="font-mono">Lightroom\Modules\</code>)
-                </span>
-                <span className="text-[11px] text-ink-muted">
-                  Opt-in sync for Lightroom plugins. Keep off if plugins are machine-specific or
-                  licensed per computer.
-                </span>
+              <div className="space-y-1.5">
+                <Label htmlFor="scanRoot" className="text-xs font-semibold text-foreground">
+                  <Folder className="size-3.5 text-info-foreground" strokeWidth={1.75} />
+                  Default Catalog Directory (Local Scan Root)
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="scanRoot"
+                    type="text"
+                    value={settings.scan_root}
+                    onChange={(e) => setSettings({ ...settings, scan_root: e.target.value })}
+                    className="h-8 flex-1 bg-card font-mono text-xs"
+                    placeholder="e.g. C:\Users\You\Pictures\Lightroom"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 shrink-0 text-xs"
+                    onClick={() => handleBrowseFolder("scan_root", "Select Lightroom Catalog Folder")}
+                  >
+                    <FolderOpen className="size-4" strokeWidth={1.75} />
+                    Browse...
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Root folder scanned for active catalog folders containing{" "}
+                  <code className="font-mono text-foreground">*.lrcat</code>.
+                </p>
               </div>
-            </label>
 
-            <div className="space-y-1 pt-1 border-t border-surface-border/60">
-              <div className="flex items-center justify-between">
-                <label htmlFor="presetsRetention" className="font-medium text-ink-secondary">
-                  Preset Archive Retention (NAS &amp; Local Rollbacks)
-                </label>
-                <span className="font-mono text-ink-primary font-bold">
-                  {settings.presets_retention_count} copies
-                </span>
+              <div className="space-y-1.5">
+                <Label htmlFor="nasTargetPath" className="text-xs font-semibold text-foreground">
+                  <Server className="size-3.5 text-positive-foreground" strokeWidth={1.75} />
+                  NAS Backup Target Path (SMB Mapped Drive or UNC Share)
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="nasTargetPath"
+                    type="text"
+                    value={settings.nas_target_path}
+                    onChange={(e) => setSettings({ ...settings, nas_target_path: e.target.value })}
+                    className="h-8 flex-1 bg-card font-mono text-xs"
+                    placeholder="e.g. \\server\share\lightroom-backups"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 shrink-0 text-xs"
+                    onClick={() =>
+                      handleBrowseFolder("nas_target_path", "Select NAS Backup Target Folder")
+                    }
+                  >
+                    <FolderOpen className="size-4" strokeWidth={1.75} />
+                    Browse...
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Supports mapped drive letters or direct UNC paths (
+                  <code className="font-mono text-foreground">\\server\share\...</code>).
+                </p>
               </div>
-              <input
-                id="presetsRetention"
-                type="range"
-                min="1"
-                max="15"
-                value={settings.presets_retention_count}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    presets_retention_count: parseInt(e.target.value, 10) || 5,
-                  })
-                }
-                className="w-full accent-brand-blue cursor-pointer"
-              />
-            </div>
-          </div>
+            </TabsContent>
 
-          {/* Diagnostics & Rotating Logs */}
-          <div className="p-3 rounded-lg bg-surface-dark border border-surface-border space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-ink-primary font-semibold">
-                <FileText className="w-3.5 h-3.5 text-brand-blue" />
-                <span>Diagnostics &amp; Rotating Logs</span>
+            {/* Tab 2: Backup & Retention */}
+            <TabsContent value="backup" className="mt-0 space-y-5">
+              <div className="space-y-2.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-foreground">
+                    <Sliders className="size-3.5 text-warning-foreground" strokeWidth={1.75} />
+                    Retention Policy: Keep Latest Copies per Catalog
+                  </Label>
+                  <Badge variant="secondary" className="border border-border font-mono tabular-nums">
+                    {settings.retention_count} backups
+                  </Badge>
+                </div>
+                <Slider
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={[settings.retention_count]}
+                  onValueChange={([val]) =>
+                    setSettings({ ...settings, retention_count: val ?? 3 })
+                  }
+                />
+                <div className="flex justify-between font-mono text-[10px] text-muted-foreground tabular-nums">
+                  <span>1</span>
+                  <span>3 (Default)</span>
+                  <span>10</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleToggleLogs}
-                  className="px-2.5 py-1 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-[11px] font-medium flex items-center gap-1 transition-colors"
-                >
-                  {showLogs ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
-                  Recent Logs
-                </button>
-                <button
-                  type="button"
-                  onClick={handleOpenLogsFolder}
-                  className="px-2.5 py-1 rounded-lg bg-brand-blue/15 hover:bg-brand-blue/25 border border-brand-blue/30 text-brand-blue text-[11px] font-semibold flex items-center gap-1 transition-colors"
-                >
-                  <FolderOpen className="w-3.5 h-3.5" />
-                  Open Logs Folder
-                </button>
-              </div>
-            </div>
-            <p className="text-[11px] text-ink-muted">
-              Daily rotating logs are stored in{" "}
-              <code className="font-mono text-ink-secondary">%APPDATA%\LightroomCatalogManager\logs</code>{" "}
-              (last 14 days retained).
-            </p>
 
-            {showLogs && (
-              <div className="space-y-1.5 pt-1 border-t border-surface-border/60">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase tracking-wider text-ink-muted">
-                    Latest Entries ({recentLogs.length})
-                  </span>
+              <div className="space-y-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-foreground">
+                    Zstandard Multi-threaded Compression
+                  </Label>
+                  <Badge variant="info" className="font-mono tabular-nums">
+                    Level {settings.zstd_compression_level}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { level: 1, title: "Fastest", sub: "Level 1" },
+                    { level: 3, title: "Balanced", sub: "Level 3 (Default)" },
+                    { level: 9, title: "Maximum", sub: "Level 9" },
+                  ].map((opt) => {
+                    const active = settings.zstd_compression_level === opt.level;
+                    return (
+                      <button
+                        key={opt.level}
+                        type="button"
+                        onClick={() =>
+                          setSettings({ ...settings, zstd_compression_level: opt.level })
+                        }
+                        className={cn(
+                          "rounded-[var(--ui-radius-btn)] border px-2 py-2 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active
+                            ? "border-accent bg-card text-foreground ring-1 ring-accent"
+                            : "border-border bg-card/50 text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <div className="text-[11px] font-semibold">{opt.title}</div>
+                        <div className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                          {opt.sub}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <Slider
+                  min={1}
+                  max={9}
+                  step={1}
+                  value={[settings.zstd_compression_level]}
+                  onValueChange={([val]) =>
+                    setSettings({ ...settings, zstd_compression_level: val ?? 3 })
+                  }
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Compression runs across all CPU cores using native Zstandard multithreading (
+                  <code className="font-mono text-foreground">zstdmt</code>).
+                </p>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                <Checkbox
+                  id="autoPrune"
+                  checked={settings.auto_prune_after_snapshot}
+                  onCheckedChange={(checked) =>
+                    setSettings({ ...settings, auto_prune_after_snapshot: checked === true })
+                  }
+                  className="mt-0.5"
+                />
+                <div className="space-y-0.5">
+                  <Label
+                    htmlFor="autoPrune"
+                    className="cursor-pointer text-xs font-semibold text-foreground"
+                  >
+                    Automatically prune expired backups after each snapshot
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                    Local and NAS backups exceeding your retention limit ({settings.retention_count})
+                    are cleaned up automatically.
+                  </p>
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* Tab 3: Global Presets */}
+            <TabsContent value="presets" className="mt-0 space-y-4">
+              <div className="space-y-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-4">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <Layers className="size-3.5 text-info-foreground" strokeWidth={1.75} />
+                  <span>Sync Scope &amp; Safety</span>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <Checkbox
+                    id="backupMachinePrefs"
+                    checked={settings.backup_machine_preferences}
+                    onCheckedChange={(checked) =>
+                      setSettings({ ...settings, backup_machine_preferences: checked === true })
+                    }
+                    className="mt-0.5"
+                  />
+                  <div className="space-y-0.5">
+                    <Label
+                      htmlFor="backupMachinePrefs"
+                      className="cursor-pointer text-xs font-medium text-foreground"
+                    >
+                      Back up per-machine Lightroom preferences
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Saves <code className="font-mono text-foreground">Lightroom\Preferences\</code>{" "}
+                      per PC on NAS for disaster recovery only (never synced across machines).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3 border-t border-border/60 pt-3">
+                  <Checkbox
+                    id="includeModules"
+                    checked={settings.sync_presets_include_modules}
+                    onCheckedChange={(checked) =>
+                      setSettings({ ...settings, sync_presets_include_modules: checked === true })
+                    }
+                    className="mt-0.5"
+                  />
+                  <div className="space-y-0.5">
+                    <Label
+                      htmlFor="includeModules"
+                      className="cursor-pointer text-xs font-medium text-foreground"
+                    >
+                      Include third-party plugins (
+                      <code className="font-mono">Lightroom\Modules\</code>)
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Opt-in sync for Lightroom plugins. Keep off if plugins are machine-specific or
+                      licensed per computer.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-foreground">
+                    Preset Archive Retention (NAS &amp; Local Rollbacks)
+                  </Label>
+                  <Badge variant="secondary" className="border border-border font-mono tabular-nums">
+                    {settings.presets_retention_count} copies
+                  </Badge>
+                </div>
+                <Slider
+                  min={1}
+                  max={15}
+                  step={1}
+                  value={[settings.presets_retention_count]}
+                  onValueChange={([val]) =>
+                    setSettings({ ...settings, presets_retention_count: val ?? 5 })
+                  }
+                />
+                <div className="flex justify-between font-mono text-[10px] text-muted-foreground tabular-nums">
+                  <span>1</span>
+                  <span>5 (Default)</span>
+                  <span>15</span>
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* Tab 4: Appearance & Logs */}
+            <TabsContent value="appearance" className="mt-0 space-y-4">
+              {/* Theme Mode Toggle */}
+              <div className="flex items-center justify-between gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Palette className="size-3.5 text-info-foreground" strokeWidth={1.75} />
+                    <span>Color Mode</span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Immediately updates both the WebView and native Windows titlebar.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-[var(--ui-radius-btn)] border border-border bg-card p-0.5">
                   <button
                     type="button"
-                    onClick={loadRecentLogs}
-                    disabled={loadingLogs}
-                    className="text-[11px] text-ink-muted hover:text-ink-primary flex items-center gap-1"
+                    onClick={() => handleThemeSelect(settings.theme_preset, "dark")}
+                    className={cn(
+                      "inline-flex h-7 items-center gap-1.5 rounded-[calc(var(--ui-radius-btn)-2px)] px-2.5 text-xs font-medium transition-colors",
+                      settings.theme_mode === "dark"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
                   >
-                    <RefreshCw className={`w-3 h-3 ${loadingLogs ? "animate-spin" : ""}`} />
-                    Refresh
+                    <Moon className="size-3.5" strokeWidth={1.75} />
+                    Dark
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleThemeSelect(settings.theme_preset, "light")}
+                    className={cn(
+                      "inline-flex h-7 items-center gap-1.5 rounded-[calc(var(--ui-radius-btn)-2px)] px-2.5 text-xs font-medium transition-colors",
+                      settings.theme_mode === "light"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Sun className="size-3.5" strokeWidth={1.75} />
+                    Light
                   </button>
                 </div>
-                <pre className="p-2.5 rounded-lg bg-surface-card border border-surface-border text-[10px] font-mono text-ink-secondary max-h-40 overflow-y-auto whitespace-pre-wrap break-all">
-                  {loadingLogs
-                    ? "Loading logs..."
-                    : recentLogs.length > 0
-                    ? recentLogs.join("\n")
-                    : "No log entries yet."}
-                </pre>
               </div>
-            )}
+
+              {/* Theme Preset Picker */}
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold text-foreground">Theme Preset</Label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {PRESET_OPTIONS.map((preset) => {
+                    const active = settings.theme_preset === preset.id;
+                    const sw = preset.swatches[settings.theme_mode];
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleThemeSelect(preset.id, settings.theme_mode)}
+                        className={cn(
+                          "flex flex-col gap-2 rounded-[var(--ui-radius-btn)] border p-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active
+                            ? "border-accent bg-muted ring-1 ring-accent"
+                            : "border-border bg-card hover:bg-muted/60"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="size-4 rounded-full border"
+                              style={{ backgroundColor: sw.bg, borderColor: sw.border }}
+                            />
+                            <span
+                              className="size-4 rounded-full border"
+                              style={{ backgroundColor: sw.surface, borderColor: sw.border }}
+                            />
+                            <span
+                              className="size-4 rounded-full border"
+                              style={{ backgroundColor: sw.accent, borderColor: sw.border }}
+                            />
+                          </div>
+                          {active && (
+                            <Check className="size-4 text-accent" strokeWidth={2} />
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-xs font-semibold text-foreground">{preset.label}</div>
+                          <div className="text-[11px] text-muted-foreground leading-snug">
+                            {preset.description}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Diagnostics & Rotating Logs */}
+              <div className="space-y-2.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <FileText className="size-3.5 text-info-foreground" strokeWidth={1.75} />
+                    <span>Diagnostics &amp; Rotating Logs</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      className="h-7 gap-1 px-2 text-[11px]"
+                      onClick={handleToggleLogs}
+                    >
+                      {showLogs ? (
+                        <ChevronDown className="size-3.5" strokeWidth={1.75} />
+                      ) : (
+                        <ChevronRight className="size-3.5" strokeWidth={1.75} />
+                      )}
+                      Recent Logs
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      className="h-7 gap-1 px-2 text-[11px]"
+                      onClick={handleOpenLogsFolder}
+                    >
+                      <FolderOpen className="size-3.5" strokeWidth={1.75} />
+                      Open Logs Folder
+                    </Button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Daily rotating logs in{" "}
+                  <code className="font-mono text-foreground">
+                    %APPDATA%\LightroomCatalogManager\logs
+                  </code>{" "}
+                  (14 days retained).
+                </p>
+
+                {showLogs && (
+                  <div className="space-y-1.5 border-t border-border/60 pt-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground tabular-nums">
+                        Latest Entries ({recentLogs.length})
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={loadRecentLogs}
+                        disabled={loadingLogs}
+                        className="h-6 gap-1 px-2 text-[11px]"
+                      >
+                        <RefreshCw
+                          className={cn("size-3", loadingLogs && "animate-spin")}
+                          strokeWidth={1.75}
+                        />
+                        Refresh
+                      </Button>
+                    </div>
+                    <pre className="ui-scroll max-h-36 overflow-y-auto whitespace-pre-wrap break-all rounded-[var(--ui-radius-btn)] border border-border bg-card p-2.5 font-mono text-[10px] text-foreground/85">
+                      {loadingLogs
+                        ? "Loading logs..."
+                        : recentLogs.length > 0
+                        ? recentLogs.join("\n")
+                        : "No log entries yet."}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            </TabsContent>
           </div>
-        </div>
+        </Tabs>
 
         {/* Footer */}
-        <div className="px-6 py-4 bg-surface-dark border-t border-surface-border flex items-center justify-between">
-          <button
+        <DialogFooter className="flex-row items-center justify-between border-t border-border bg-muted/40 px-6 py-3.5 sm:justify-between">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 text-xs text-muted-foreground hover:text-foreground"
             onClick={handleResetDefaults}
-            className="text-ink-muted hover:text-ink-primary text-xs flex items-center gap-1 transition-colors"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="size-4" strokeWidth={1.75} />
             Reset to Defaults
-          </button>
+          </Button>
 
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-surface-card hover:bg-surface-border border border-surface-border text-ink-secondary hover:text-ink-primary text-xs font-medium transition-colors"
-            >
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" className="h-9" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="px-5 py-2 rounded-lg bg-brand-emerald hover:bg-brand-emerald/90 text-black text-xs font-semibold transition-colors shadow-sm flex items-center gap-1.5 disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
+            </Button>
+            <Button type="button" className="h-9" onClick={handleSave} disabled={saving}>
+              <Save className="size-4" strokeWidth={1.75} />
               {saving ? "Saving..." : "Save Settings"}
-            </button>
+            </Button>
           </div>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

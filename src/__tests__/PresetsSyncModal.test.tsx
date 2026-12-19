@@ -74,7 +74,9 @@ describe("PresetsSyncModal", () => {
     expect(screen.getByText(/Photoshop is currently running/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pull & Merge from NAS/i })).toBeDisabled();
 
-    fireEvent.click(screen.getByRole("button", { name: /Local Rollbacks/i }));
+    const rollbacksTab = screen.getByRole("tab", { name: /Local Rollbacks/i });
+    fireEvent.mouseDown(rollbacksTab, { button: 0, ctrlKey: false });
+    fireEvent.click(rollbacksTab);
     await waitFor(() => {
       expect(screen.getByText("presets_rollback_2026-12-19_120000.tar.zst")).toBeInTheDocument();
     });
