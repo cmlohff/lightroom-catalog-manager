@@ -108,7 +108,7 @@ pub fn atomic_replace_file(src: &Path, dest: &Path) -> std::io::Result<()> {
     }
 }
 
-fn write_json_atomic<T: serde::Serialize>(dest: &Path, value: &T) -> Result<(), String> {
+pub fn write_json_atomic<T: serde::Serialize>(dest: &Path, value: &T) -> Result<(), String> {
     let parent = dest
         .parent()
         .ok_or_else(|| format!("Invalid destination path: {:?}", dest))?;
@@ -136,7 +136,7 @@ fn write_json_atomic<T: serde::Serialize>(dest: &Path, value: &T) -> Result<(), 
     Ok(())
 }
 
-fn write_text_atomic(dest: &Path, content: &str) -> Result<(), String> {
+pub fn write_text_atomic(dest: &Path, content: &str) -> Result<(), String> {
     let parent = dest
         .parent()
         .ok_or_else(|| format!("Invalid destination path: {:?}", dest))?;

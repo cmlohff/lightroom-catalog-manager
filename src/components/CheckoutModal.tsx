@@ -10,12 +10,21 @@ import {
   Server,
   X,
 } from "lucide-react";
-import { BackupFileMeta, CatalogInfo, CheckoutReport, ProgressEvent } from "../types";
+import {
+  BackupFileMeta,
+  CatalogInfo,
+  CheckoutReport,
+  PresetsDiffSummary,
+  PresetsPullReport,
+  ProgressEvent,
+} from "../types";
 import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
 
 interface CheckoutModalProps {
   catalog: CatalogInfo | null;
+  presetsStatus?: PresetsDiffSummary | null;
+  photoshopRunning?: boolean;
   onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSuccess: () => void;
@@ -23,14 +32,22 @@ interface CheckoutModalProps {
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   catalog,
+  presetsStatus,
+  photoshopRunning = false,
   onRunningChange,
   onClose,
   onSuccess,
 }) => {
+  const hasNasPresets = Boolean(
+    presetsStatus &&
+      presetsStatus.status !== "Offline" &&
+      presetsStatus.status !== "NasNotInitialized"
+  );
   const [note, setNote] = useState("");
   const [includeSmartPreviews, setIncludeSmartPreviews] = useState(
     Boolean(catalog?.nas_smart_previews_available)
   );
+  const [pullPresets, setPullPresets] = useState(hasNasPresets && !photoshopRunning);
   const [latestNasBackup, setLatestNasBackup] = useState<BackupFileMeta | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(true);
   const [running, setRunning] = useState(false);
@@ -38,12 +55,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [cancelled, setCancelled] = useState(false);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<CheckoutReport | null>(null);
+  const [presetsPullReport, setPresetsPullReport] = useState<PresetsPullReport | null>(null);
+  const [presetsWarning, setPresetsWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const operationIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!catalog) return;
     setIncludeSmartPreviews(catalog.nas_smart_previews_available);
+    setPullPresets(hasNasPresets && !photoshopRunning);
+    setPresetsPullReport(null);
+    setPresetsWarning(null);
     setLoadingMeta(true);
     api
       .getCatalogBackups(catalog.catalog_dir, catalog.catalog_name)
@@ -82,6 +104,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         (ev) => setProgress(ev)
       );
       setReport(res);
+      if (pullPresets && hasNasPresets && !photoshopRunning) {
+        try {
+          const presetsOpId = crypto.randomUUID();
+          operationIdRef.current = presetsOpId;
+          const pRes = await api.pullGlobalPresets(presetsOpId, false, (ev) => setProgress(ev));
+          setPresetsPullReport(pRes);
+        } catch (pErr: any) {
+          const pMsg =
+            typeof pErr === "string"
+              ? pErr
+              : pErr?.message || "Failed to pull global presets";
+          setPresetsWarning(`Catalog checked out, but global presets pull failed: ${pMsg}`);
+        }
+      }
       onSuccess();
     } catch (err: any) {
       const msg = typeof err === "string" ? err : err?.message || "Checkout failed";
@@ -238,6 +274,35 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               </div>
 
+              {/* Global Presets Safe Merge Hook */}
+              {hasNasPresets && (
+                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
+                  <input
+                    type="checkbox"
+                    id="pullGlobalPresetsCheckout"
+                    checked={pullPresets && !photoshopRunning}
+                    disabled={running || photoshopRunning}
+                    onChange={(e) => setPullPresets(e.target.checked)}
+                    className="mt-0.5 rounded border-surface-border text-brand-blue focus:ring-0 disabled:opacity-40"
+                  />
+                  <div className="flex-1">
+                    <label
+                      htmlFor="pullGlobalPresetsCheckout"
+                      className={`font-semibold flex items-center gap-1.5 ${
+                        photoshopRunning ? "text-ink-muted" : "text-ink-primary cursor-pointer"
+                      }`}
+                    >
+                      Also pull latest Global Presets &amp; Profiles
+                    </label>
+                    <p className="text-[11px] text-ink-muted mt-0.5">
+                      {photoshopRunning
+                        ? "Close Photoshop before pulling global presets (Camera Raw shares preset files)."
+                        : "Runs Safe Merge after checkout and saves a local rollback snapshot first."}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Progress */}
               {running && (
                 <div className="space-y-2 pt-2">
@@ -294,9 +359,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
 
               {report.warning && (
-                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <span>{report.warning}</span>
+                </div>
+              )}
+
+              {presetsWarning && (
+                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{presetsWarning}</span>
                 </div>
               )}
 
@@ -311,6 +383,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {report.smart_previews_extracted ? "Extracted & Verified" : "Not Included"}
                   </span>
                 </div>
+                {presetsPullReport && (
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Global Presets:</span>
+                    <span className="font-mono text-brand-emerald">
+                      {presetsPullReport.applied_count} updated
+                      {presetsPullReport.conflict_files.length > 0
+                        ? `, ${presetsPullReport.conflict_files.length} conflict copy(s)`
+                        : ""}
+                    </span>
+                  </div>
+                )}
                 {report.lease.note && (
                   <div className="flex justify-between">
                     <span className="text-ink-muted">Trip Note:</span>

@@ -13,6 +13,8 @@ import {
   CheckinConflictReport,
   CheckinReport,
   CheckoutLease,
+  PresetsDiffSummary,
+  PresetsPushReport,
   ProgressEvent,
 } from "../types";
 import { api } from "../services/ipc";
@@ -20,6 +22,7 @@ import { formatBytes } from "../utils/format";
 
 interface CheckinModalProps {
   catalog: CatalogInfo | null;
+  presetsStatus?: PresetsDiffSummary | null;
   onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSuccess: () => void;
@@ -27,20 +30,26 @@ interface CheckinModalProps {
 
 export const CheckinModal: React.FC<CheckinModalProps> = ({
   catalog,
+  presetsStatus,
   onRunningChange,
   onClose,
   onSuccess,
 }) => {
+  const showPushPresetsOption =
+    presetsStatus?.status === "LocalChanges" || presetsStatus?.status === "Diverged";
   const [checkingConflicts, setCheckingConflicts] = useState(true);
   const [conflict, setConflict] = useState<CheckinConflictReport | null>(null);
   const [preflightError, setPreflightError] = useState<string | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  const [pushPresets, setPushPresets] = useState(false);
 
   const [running, setRunning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<CheckinReport | null>(null);
+  const [presetsPushReport, setPresetsPushReport] = useState<PresetsPushReport | null>(null);
+  const [presetsWarning, setPresetsWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const operationIdRef = useRef<string | null>(null);
 
@@ -54,6 +63,9 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
     setCheckingConflicts(true);
     setPreflightError(null);
     setConfirmOverwrite(false);
+    setPushPresets(false);
+    setPresetsPushReport(null);
+    setPresetsWarning(null);
     api
       .checkCheckinConflicts(catalog.catalog_name)
       .then((res) => setConflict(res))
@@ -89,6 +101,20 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
         (ev) => setProgress(ev)
       );
       setReport(res);
+      if (pushPresets && showPushPresetsOption) {
+        try {
+          const presetsOpId = crypto.randomUUID();
+          operationIdRef.current = presetsOpId;
+          const pRes = await api.pushGlobalPresets(presetsOpId, (ev) => setProgress(ev));
+          setPresetsPushReport(pRes);
+        } catch (pErr: any) {
+          const pMsg =
+            typeof pErr === "string"
+              ? pErr
+              : pErr?.message || "Failed to push global presets";
+          setPresetsWarning(`Catalog checked in, but global presets push failed: ${pMsg}`);
+        }
+      }
       onSuccess();
     } catch (err: any) {
       const msg = typeof err === "string" ? err : err?.message || "Check-in failed";
@@ -232,6 +258,32 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                 </div>
               )}
 
+              {/* Global Presets Push Hook */}
+              {showPushPresetsOption && (
+                <div className="p-3 rounded-lg bg-surface-dark border border-surface-border flex items-start space-x-3">
+                  <input
+                    type="checkbox"
+                    id="pushGlobalPresetsCheckin"
+                    checked={pushPresets}
+                    disabled={running}
+                    onChange={(e) => setPushPresets(e.target.checked)}
+                    className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
+                  />
+                  <div className="flex-1">
+                    <label
+                      htmlFor="pushGlobalPresetsCheckin"
+                      className="font-semibold text-ink-primary cursor-pointer block"
+                    >
+                      Also push local Global Presets &amp; Profiles to NAS
+                    </label>
+                    <p className="text-[11px] text-ink-muted mt-0.5">
+                      Local preset changes were detected ({presetsStatus?.status}). Pushes an
+                      integrity-verified snapshot right after catalog check-in completes.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Progress */}
               {running && (
                 <div className="space-y-2 pt-2">
@@ -299,6 +351,13 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                 </div>
               </div>
 
+              {presetsWarning && (
+                <div className="p-3 rounded-lg bg-brand-amber/10 border border-brand-amber/30 text-brand-amber flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{presetsWarning}</span>
+                </div>
+              )}
+
               <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-1.5">
                 <div className="flex justify-between">
                   <span className="text-ink-muted">Check-In Archive:</span>
@@ -312,6 +371,14 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                     {report.last_checkin.checkin_backup_blake3.slice(0, 20)}...
                   </span>
                 </div>
+                {presetsPushReport && (
+                  <div className="flex justify-between">
+                    <span className="text-ink-muted">Global Presets:</span>
+                    <span className="font-mono text-brand-emerald">
+                      {presetsPushReport.file_count} file(s) pushed
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           )}

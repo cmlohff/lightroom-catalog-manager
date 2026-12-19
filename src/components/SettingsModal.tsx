@@ -9,6 +9,7 @@ import {
   Save,
   RotateCcw,
   Monitor,
+  Layers,
   FileText,
   FolderOpen,
   ChevronDown,
@@ -108,6 +109,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       dark_mode: initialSettings.dark_mode,
       machine_id: initialSettings.machine_id,
       machine_name: initialSettings.machine_name,
+      sync_presets_include_modules: false,
+      backup_machine_preferences: true,
+      presets_retention_count: 5,
     });
   };
 
@@ -330,6 +334,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 When enabled, local and NAS backups exceeding your retention limit (
                 {settings.retention_count}) will be automatically cleaned up.
               </p>
+            </div>
+          </div>
+
+          {/* Global Presets & Settings */}
+          <div className="p-3.5 rounded-lg bg-surface-dark border border-surface-border space-y-3">
+            <div className="flex items-center gap-1.5 text-ink-primary font-semibold">
+              <Layers className="w-3.5 h-3.5 text-brand-blue" />
+              <span>Global Presets &amp; Settings</span>
+            </div>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.backup_machine_preferences}
+                onChange={(e) =>
+                  setSettings({ ...settings, backup_machine_preferences: e.target.checked })
+                }
+                className="mt-0.5 rounded border-surface-border text-brand-emerald focus:ring-0"
+              />
+              <div>
+                <span className="font-medium text-ink-primary block">
+                  Back up per-machine Lightroom preferences
+                </span>
+                <span className="text-[11px] text-ink-muted">
+                  Saves <code className="font-mono text-ink-secondary">Lightroom\Preferences\</code>{" "}
+                  per PC on NAS for disaster recovery only (never synced across machines).
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.sync_presets_include_modules}
+                onChange={(e) =>
+                  setSettings({ ...settings, sync_presets_include_modules: e.target.checked })
+                }
+                className="mt-0.5 rounded border-surface-border text-brand-blue focus:ring-0"
+              />
+              <div>
+                <span className="font-medium text-ink-primary block">
+                  Include third-party plugins (<code className="font-mono">Lightroom\Modules\</code>)
+                </span>
+                <span className="text-[11px] text-ink-muted">
+                  Opt-in sync for Lightroom plugins. Keep off if plugins are machine-specific or
+                  licensed per computer.
+                </span>
+              </div>
+            </label>
+
+            <div className="space-y-1 pt-1 border-t border-surface-border/60">
+              <div className="flex items-center justify-between">
+                <label htmlFor="presetsRetention" className="font-medium text-ink-secondary">
+                  Preset Archive Retention (NAS &amp; Local Rollbacks)
+                </label>
+                <span className="font-mono text-ink-primary font-bold">
+                  {settings.presets_retention_count} copies
+                </span>
+              </div>
+              <input
+                id="presetsRetention"
+                type="range"
+                min="1"
+                max="15"
+                value={settings.presets_retention_count}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    presets_retention_count: parseInt(e.target.value, 10) || 5,
+                  })
+                }
+                className="w-full accent-brand-blue cursor-pointer"
+              />
             </div>
           </div>
 

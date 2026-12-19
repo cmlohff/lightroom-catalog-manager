@@ -5,6 +5,7 @@ import { EnvironmentStatus } from "../types";
 
 const mockEnv: EnvironmentStatus = {
   lightroom_running: false,
+  photoshop_running: false,
   nas_reachable: true,
   nas_resolved_path: "\\\\nas\\photos\\backups",
   local_free_space_bytes: 250 * 1024 * 1024 * 1024,

@@ -8,15 +8,18 @@ import {
   Sun,
   Moon,
   AlertTriangle,
+  Layers,
   ShieldCheck,
 } from "lucide-react";
-import { EnvironmentStatus } from "../types";
+import { EnvironmentStatus, PresetsDiffSummary } from "../types";
 import { formatBytes, getLocalDriveLabel } from "../utils/format";
 
 interface TopBarProps {
   env: EnvironmentStatus | null;
   scanRoot?: string;
   scanning: boolean;
+  presetsStatus?: PresetsDiffSummary | null;
+  onOpenPresets?: () => void;
   onRefresh: () => void;
   onOpenSettings: () => void;
   darkMode: boolean;
@@ -27,6 +30,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   env,
   scanRoot,
   scanning,
+  presetsStatus,
+  onOpenPresets,
   onRefresh,
   onOpenSettings,
   darkMode,
@@ -38,6 +43,56 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   const localDriveLabel = getLocalDriveLabel(scanRoot);
+
+  const presetsPill = (() => {
+    if (!onOpenPresets) return null;
+    const status = presetsStatus?.status;
+    if (status === "Synced") {
+      return {
+        label: "Presets: Synced",
+        classes: "bg-brand-emerald/10 text-brand-emerald border-brand-emerald/25 hover:bg-brand-emerald/15",
+        title: "Global presets & profiles are in sync with NAS. Click to manage.",
+      };
+    }
+    if (status === "UpdateAvailable") {
+      const count =
+        (presetsStatus?.new_on_nas.length ?? 0) +
+        (presetsStatus?.modified_on_nas.length ?? 0) +
+        (presetsStatus?.deleted_on_nas.length ?? 0);
+      return {
+        label: count > 0 ? `Presets: Update (${count})` : "Presets: Update",
+        classes: "bg-brand-blue/15 text-brand-blue border-brand-blue/30 hover:bg-brand-blue/25",
+        title: "Newer global presets are available on the NAS. Click to review and pull.",
+      };
+    }
+    if (status === "LocalChanges") {
+      return {
+        label: "Presets: Local Changes",
+        classes: "bg-brand-amber/15 text-brand-amber border-brand-amber/30 hover:bg-brand-amber/25",
+        title: "Local presets have changes not yet pushed to NAS. Click to review and push.",
+      };
+    }
+    if (status === "Diverged") {
+      const hasConflicts = (presetsStatus?.conflicts.length ?? 0) > 0;
+      return {
+        label: hasConflicts ? "Presets: Conflicts" : "Presets: Diverged",
+        classes: "bg-brand-alert/15 text-brand-alert border-brand-alert/30 hover:bg-brand-alert/25",
+        title: "Local and NAS presets both changed. Click to review and merge safely.",
+      };
+    }
+    if (status === "NasNotInitialized") {
+      return {
+        label: "Presets: Setup",
+        classes: "bg-surface-dark text-ink-secondary border-surface-border hover:bg-surface-elevated",
+        title: "Global presets not yet initialized on NAS. Click to push initial archive.",
+      };
+    }
+    return {
+      label: status === "Offline" ? "Presets: Offline" : "Presets",
+      classes: "bg-surface-dark text-ink-muted border-surface-border hover:text-ink-primary",
+      title: "Open Global Presets & Profiles sync modal.",
+    };
+  })();
 
   return (
     <header className="h-16 px-6 md:px-8 bg-surface-card border-b border-surface-border sticky top-0 z-20 shadow-sm">
@@ -110,6 +165,19 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </span>
               )}
             </div>
+          )}
+
+          {/* Global Presets Sync Pill */}
+          {presetsPill && (
+            <button
+              type="button"
+              onClick={onOpenPresets}
+              className={`flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors whitespace-nowrap ${presetsPill.classes}`}
+              title={presetsPill.title}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>{presetsPill.label}</span>
+            </button>
           )}
 
           {/* Local Disk Space */}

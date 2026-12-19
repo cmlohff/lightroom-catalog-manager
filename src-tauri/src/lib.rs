@@ -5,6 +5,7 @@ pub mod models;
 use commands::backup_commands::*;
 use commands::catalog_commands::*;
 use commands::checkout_commands::*;
+use commands::presets_commands::*;
 use core::progress::OperationRegistry;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -41,6 +42,11 @@ pub fn run() {
             checkin_catalog,
             pull_checkin,
             force_release_lease,
+            get_presets_sync_status,
+            push_global_presets,
+            pull_global_presets,
+            list_presets_rollbacks,
+            restore_presets_rollback,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

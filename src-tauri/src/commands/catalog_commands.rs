@@ -1,5 +1,5 @@
 use crate::core::config::{load_settings, save_settings};
-use crate::core::process::is_lightroom_running;
+use crate::core::process::detect_adobe_apps_running;
 use crate::core::scanner::scan_catalogs_in_root;
 use crate::models::{AppSettings, CatalogInfo, EnvironmentStatus};
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ pub async fn check_environment(custom_nas_path: Option<String>) -> Result<Enviro
     let scan_root = normalize_windows_path(&settings.scan_root);
 
     tokio::task::spawn_blocking(move || {
-        let lightroom_running = is_lightroom_running();
+        let (lightroom_running, photoshop_running) = detect_adobe_apps_running();
 
         let nas_path = Path::new(&nas_target);
         let nas_reachable = nas_path.exists();
@@ -57,6 +57,7 @@ pub async fn check_environment(custom_nas_path: Option<String>) -> Result<Enviro
 
         EnvironmentStatus {
             lightroom_running,
+            photoshop_running,
             nas_reachable,
             nas_resolved_path: nas_target,
             local_free_space_bytes: local_free_space,

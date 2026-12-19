@@ -311,7 +311,13 @@ pub fn scan_catalogs_in_root(
                     continue;
                 }
                 let catalog_stem = match nas_catalog_dir.file_name().and_then(|s| s.to_str()) {
-                    Some(name) if !name.is_empty() && !name.starts_with('.') => name.to_string(),
+                    Some(name)
+                        if !name.is_empty()
+                            && !name.starts_with('.')
+                            && !name.starts_with('_') =>
+                    {
+                        name.to_string()
+                    }
                     _ => continue,
                 };
 

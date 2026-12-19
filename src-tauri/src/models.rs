@@ -23,6 +23,14 @@ pub fn default_machine_name() -> String {
         .unwrap_or_else(|| "Windows PC".to_string())
 }
 
+pub fn default_backup_machine_preferences() -> bool {
+    true
+}
+
+pub fn default_presets_retention_count() -> usize {
+    5
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub scan_root: String,
@@ -35,6 +43,12 @@ pub struct AppSettings {
     pub machine_id: String,
     #[serde(default)]
     pub machine_name: String,
+    #[serde(default)]
+    pub sync_presets_include_modules: bool,
+    #[serde(default = "default_backup_machine_preferences")]
+    pub backup_machine_preferences: bool,
+    #[serde(default = "default_presets_retention_count")]
+    pub presets_retention_count: usize,
 }
 
 impl Default for AppSettings {
@@ -48,6 +62,9 @@ impl Default for AppSettings {
             dark_mode: true,
             machine_id: uuid::Uuid::new_v4().to_string(),
             machine_name: default_machine_name(),
+            sync_presets_include_modules: false,
+            backup_machine_preferences: default_backup_machine_preferences(),
+            presets_retention_count: default_presets_retention_count(),
         }
     }
 }
@@ -105,6 +122,8 @@ impl Default for CheckoutStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnvironmentStatus {
     pub lightroom_running: bool,
+    #[serde(default)]
+    pub photoshop_running: bool,
     pub nas_reachable: bool,
     pub nas_resolved_path: String,
     pub local_free_space_bytes: u64,
@@ -324,4 +343,94 @@ pub struct PullCheckinReport {
     pub catalog_name: String,
     pub restore_report: RestoreReport,
     pub last_checkin: LastCheckin,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PresetFileEntry {
+    pub blake3: String,
+    pub size: u64,
+    pub mtime_secs: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PresetsManifest {
+    pub schema_version: u32,
+    pub updated_by_id: String,
+    pub updated_by_name: String,
+    pub updated_at: String,
+    pub archive_filename: String,
+    pub archive_blake3: String,
+    pub files: std::collections::BTreeMap<String, PresetFileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct LocalPresetsSyncState {
+    #[serde(default)]
+    pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub last_synced_archive_blake3: Option<String>,
+    #[serde(default)]
+    pub files: std::collections::BTreeMap<String, PresetFileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PresetsSyncStatus {
+    Synced,
+    UpdateAvailable,
+    LocalChanges,
+    Diverged,
+    NasNotInitialized,
+    Offline,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PresetsDiffSummary {
+    pub status: PresetsSyncStatus,
+    pub new_on_nas: Vec<String>,
+    pub modified_on_nas: Vec<String>,
+    pub deleted_on_nas: Vec<String>,
+    pub new_locally: Vec<String>,
+    pub modified_locally: Vec<String>,
+    pub deleted_locally: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub nas_updated_by: Option<String>,
+    pub nas_updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PullMode {
+    SafeMerge,
+    MirrorNas,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresetsPushReport {
+    pub archive_filename: String,
+    pub archive_path: String,
+    pub archive_blake3: String,
+    pub file_count: usize,
+    pub compressed_bytes: u64,
+    pub uncompressed_bytes: u64,
+    pub machine_prefs_backed_up: bool,
+    pub pruned_archives: Vec<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PresetsPullReport {
+    pub applied_count: usize,
+    pub deleted_count: usize,
+    pub conflict_files: Vec<String>,
+    pub rollback_archive_path: Option<String>,
+    pub nas_archive_filename: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BackupEntry {
+    pub path: String,
+    pub filename: String,
+    pub created_at: String,
+    pub size_bytes: u64,
+    pub blake3_available: bool,
 }

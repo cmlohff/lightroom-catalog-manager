@@ -9,7 +9,8 @@ import { CheckoutModal } from "./components/CheckoutModal";
 import { CheckinModal } from "./components/CheckinModal";
 import { PullCheckinModal } from "./components/PullCheckinModal";
 import { ForceReleaseModal } from "./components/ForceReleaseModal";
-import { AppSettings, CatalogInfo, EnvironmentStatus } from "./types";
+import { PresetsSyncModal } from "./components/PresetsSyncModal";
+import { AppSettings, CatalogInfo, EnvironmentStatus, PresetsDiffSummary } from "./types";
 import { api } from "./services/ipc";
 
 export function App() {
@@ -32,8 +33,12 @@ export function App() {
   const [pullCheckinCatalog, setPullCheckinCatalog] = useState<CatalogInfo | null>(null);
   const [forceReleaseCatalog, setForceReleaseCatalog] = useState<CatalogInfo | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isPresetsOpen, setIsPresetsOpen] = useState(false);
+  const [presetsStatus, setPresetsStatus] = useState<PresetsDiffSummary | null>(null);
   const [operationRunning, setOperationRunning] = useState(false);
   const envCheckInFlightRef = useRef(false);
+  const presetsCheckInFlightRef = useRef(false);
+  const prevNasReachableRef = useRef<boolean | null>(null);
 
   // Load initial settings and environment
   useEffect(() => {
@@ -57,7 +62,7 @@ export function App() {
       }
 
       await checkEnvironment(appSettings.nas_target_path);
-      await scanCatalogs(appSettings.scan_root);
+      await Promise.all([scanCatalogs(appSettings.scan_root), refreshPresetsStatus()]);
     } catch (err) {
       console.error("Initialization error:", err);
     }
@@ -79,6 +84,7 @@ export function App() {
         setPullCheckinCatalog(null);
         setForceReleaseCatalog(null);
         setIsSettingsOpen(false);
+        setIsPresetsOpen(false);
       } else if ((e.ctrlKey && e.key.toLowerCase() === "r") || e.key === "F5") {
         e.preventDefault();
         handleRefresh();
@@ -164,12 +170,31 @@ export function App() {
     };
   }, [settings]);
 
+  const refreshPresetsStatus = async () => {
+    if (presetsCheckInFlightRef.current) return;
+    presetsCheckInFlightRef.current = true;
+    try {
+      const diff = await api.getPresetsSyncStatus();
+      setPresetsStatus(diff);
+    } catch (err) {
+      console.error("Presets sync status error:", err);
+    } finally {
+      presetsCheckInFlightRef.current = false;
+    }
+  };
+
   const checkEnvironment = async (nasPath?: string) => {
     if (envCheckInFlightRef.current) return;
     envCheckInFlightRef.current = true;
     try {
       const status = await api.checkEnvironment(nasPath);
+      const wasReachable = prevNasReachableRef.current;
+      prevNasReachableRef.current = status.nas_reachable;
       setEnv(status);
+      // Refresh presets status automatically when NAS transitions from offline -> online
+      if (wasReachable === false && status.nas_reachable) {
+        void refreshPresetsStatus();
+      }
     } catch (err) {
       console.error("Environment check error:", err);
     } finally {
@@ -193,7 +218,7 @@ export function App() {
     const activeSettings = overrideSettings ?? settings;
     if (activeSettings) {
       await checkEnvironment(activeSettings.nas_target_path);
-      await scanCatalogs(activeSettings.scan_root);
+      await Promise.all([scanCatalogs(activeSettings.scan_root), refreshPresetsStatus()]);
     }
   };
 
@@ -224,6 +249,8 @@ export function App() {
         env={env}
         scanRoot={settings?.scan_root ?? ""}
         scanning={scanning}
+        presetsStatus={presetsStatus}
+        onOpenPresets={() => setIsPresetsOpen(true)}
         onRefresh={handleRefresh}
         onOpenSettings={() => setIsSettingsOpen(true)}
         darkMode={darkMode}
@@ -320,6 +347,8 @@ export function App() {
       {checkoutCatalog && (
         <CheckoutModal
           catalog={checkoutCatalog}
+          presetsStatus={presetsStatus}
+          photoshopRunning={env?.photoshop_running || false}
           onRunningChange={setOperationRunning}
           onClose={() => {
             if (!operationRunning) setCheckoutCatalog(null);
@@ -334,12 +363,30 @@ export function App() {
       {checkinCatalog && (
         <CheckinModal
           catalog={checkinCatalog}
+          presetsStatus={presetsStatus}
           onRunningChange={setOperationRunning}
           onClose={() => {
             if (!operationRunning) setCheckinCatalog(null);
           }}
           onSuccess={() => {
             handleRefresh();
+          }}
+        />
+      )}
+
+      {/* Global Presets Sync Modal */}
+      {isPresetsOpen && (
+        <PresetsSyncModal
+          status={presetsStatus}
+          lightroomRunning={env?.lightroom_running || false}
+          photoshopRunning={env?.photoshop_running || false}
+          nasReachable={env?.nas_reachable || false}
+          onRunningChange={setOperationRunning}
+          onStatusChanged={() => {
+            refreshPresetsStatus();
+          }}
+          onClose={() => {
+            if (!operationRunning) setIsPresetsOpen(false);
           }}
         />
       )}

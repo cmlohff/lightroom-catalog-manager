@@ -3,6 +3,7 @@ pub mod checkout;
 pub mod config;
 pub mod integrity;
 pub mod logging;
+pub mod presets;
 pub mod process;
 pub mod progress;
 pub mod restorer;

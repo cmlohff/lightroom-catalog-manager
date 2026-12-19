@@ -7,10 +7,14 @@ export interface AppSettings {
   dark_mode: boolean;
   machine_id: string;
   machine_name: string;
+  sync_presets_include_modules: boolean;
+  backup_machine_preferences: boolean;
+  presets_retention_count: number;
 }
 
 export interface EnvironmentStatus {
   lightroom_running: boolean;
+  photoshop_running: boolean;
   nas_reachable: boolean;
   nas_resolved_path: string;
   local_free_space_bytes: number;
@@ -222,4 +226,76 @@ export interface PullCheckinReport {
   catalog_name: string;
   restore_report: RestoreReport;
   last_checkin: LastCheckin;
+}
+
+export interface PresetFileEntry {
+  blake3: string;
+  size: number;
+  mtime_secs: number;
+}
+
+export interface PresetsManifest {
+  schema_version: number;
+  updated_by_id: string;
+  updated_by_name: string;
+  updated_at: string;
+  archive_filename: string;
+  archive_blake3: string;
+  files: Record<string, PresetFileEntry>;
+}
+
+export interface LocalPresetsSyncState {
+  last_synced_at?: string | null;
+  last_synced_archive_blake3?: string | null;
+  files: Record<string, PresetFileEntry>;
+}
+
+export type PresetsSyncStatus =
+  | "Synced"
+  | "UpdateAvailable"
+  | "LocalChanges"
+  | "Diverged"
+  | "NasNotInitialized"
+  | "Offline";
+
+export interface PresetsDiffSummary {
+  status: PresetsSyncStatus;
+  new_on_nas: string[];
+  modified_on_nas: string[];
+  deleted_on_nas: string[];
+  new_locally: string[];
+  modified_locally: string[];
+  deleted_locally: string[];
+  conflicts: string[];
+  nas_updated_by?: string | null;
+  nas_updated_at?: string | null;
+}
+
+export interface PresetsPushReport {
+  archive_filename: string;
+  archive_path: string;
+  archive_blake3: string;
+  file_count: number;
+  compressed_bytes: number;
+  uncompressed_bytes: number;
+  machine_prefs_backed_up: boolean;
+  pruned_archives: string[];
+  updated_at: string;
+}
+
+export interface PresetsPullReport {
+  applied_count: number;
+  deleted_count: number;
+  conflict_files: string[];
+  rollback_archive_path?: string | null;
+  nas_archive_filename: string;
+  updated_at: string;
+}
+
+export interface BackupEntry {
+  path: string;
+  filename: string;
+  created_at: string;
+  size_bytes: number;
+  blake3_available: boolean;
 }

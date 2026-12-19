@@ -1,6 +1,7 @@
 import { invoke, Channel } from "@tauri-apps/api/core";
 import {
   AppSettings,
+  BackupEntry,
   BackupFileMeta,
   CatalogInfo,
   CheckinConflictReport,
@@ -11,6 +12,9 @@ import {
   EnvironmentStatus,
   PrepareTravelBundleReport,
   PrepareTravelBundleRequest,
+  PresetsDiffSummary,
+  PresetsPullReport,
+  PresetsPushReport,
   ProgressEvent,
   PruneReport,
   PullCheckinReport,
@@ -178,5 +182,43 @@ export const api = {
 
   deleteQuarantine: async (quarantineFilePaths: string[]): Promise<PruneReport> => {
     return await invoke("delete_quarantine", { quarantineFilePaths });
+  },
+
+  getPresetsSyncStatus: async (): Promise<PresetsDiffSummary> => {
+    return await invoke("get_presets_sync_status");
+  },
+
+  pushGlobalPresets: async (
+    operationId: string,
+    onEvent: (event: ProgressEvent) => void
+  ): Promise<PresetsPushReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onEvent;
+    return await invoke("push_global_presets", {
+      operationId,
+      onEvent: channel,
+    });
+  },
+
+  pullGlobalPresets: async (
+    operationId: string,
+    mirrorDeletions: boolean,
+    onEvent: (event: ProgressEvent) => void
+  ): Promise<PresetsPullReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onEvent;
+    return await invoke("pull_global_presets", {
+      operationId,
+      mirrorDeletions,
+      onEvent: channel,
+    });
+  },
+
+  listPresetsRollbacks: async (): Promise<BackupEntry[]> => {
+    return await invoke("list_presets_rollbacks");
+  },
+
+  restorePresetsRollback: async (rollbackPath: string): Promise<string> => {
+    return await invoke("restore_presets_rollback", { rollbackPath });
   },
 };
