@@ -26,6 +26,8 @@ import {
   RetentionReport,
   SnapshotReport,
   SnapshotRequest,
+  ThemeMode,
+  ThemePreset,
 } from "../types";
 
 export const api = {
@@ -43,6 +45,10 @@ export const api = {
 
   updateSettings: async (settings: AppSettings): Promise<void> => {
     return await invoke("update_settings", { settings });
+  },
+
+  applyWindowTheme: async (preset: ThemePreset, mode: ThemeMode): Promise<void> => {
+    return await invoke("apply_window_theme", { preset, mode });
   },
 
   cancelOperation: async (operationId: string): Promise<boolean> => {

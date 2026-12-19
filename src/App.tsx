@@ -10,18 +10,26 @@ import { CheckinModal } from "./components/CheckinModal";
 import { PullCheckinModal } from "./components/PullCheckinModal";
 import { ForceReleaseModal } from "./components/ForceReleaseModal";
 import { PresetsSyncModal } from "./components/PresetsSyncModal";
-import { AppSettings, CatalogInfo, EnvironmentStatus, PresetsDiffSummary } from "./types";
+import { AppSettings, CatalogInfo, EnvironmentStatus, PresetsDiffSummary, ThemeMode, ThemePreset } from "./types";
 import { api } from "./services/ipc";
+import { TooltipProvider } from "./components/ui/tooltip";
+import { Toaster } from "./components/ui/sonner";
+import {
+  applyDocumentTheme,
+  cacheTheme,
+  normalizeThemeMode,
+  normalizeThemePreset,
+  readCachedTheme,
+} from "./lib/theme";
 
 export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [env, setEnv] = useState<EnvironmentStatus | null>(null);
   const [catalogs, setCatalogs] = useState<CatalogInfo[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [darkMode, setDarkMode] = useState(() => {
-    const saved = localStorage.getItem("lcm_theme");
-    return saved ? saved !== "light" : true;
-  });
+  const [themePreset, setThemePreset] = useState<ThemePreset>(() => readCachedTheme().preset);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readCachedTheme().mode);
+  const darkMode = themeMode === "dark";
 
   // Active Modals & Drawers
   const [snapshotCatalog, setSnapshotCatalog] = useState<CatalogInfo | null>(null);
@@ -45,21 +53,25 @@ export function App() {
     initApp();
   }, []);
 
+  const applyAndSyncTheme = (preset: ThemePreset, mode: ThemeMode) => {
+    setThemePreset(preset);
+    setThemeMode(mode);
+    applyDocumentTheme(preset, mode);
+    cacheTheme(preset, mode);
+    api.applyWindowTheme(preset, mode).catch((err) => {
+      console.warn("Native window theme sync failed:", err);
+    });
+  };
+
   const initApp = async () => {
     try {
       const appSettings = await api.getSettings();
       setSettings(appSettings);
-      const savedTheme = localStorage.getItem("lcm_theme");
-      const effectiveDark = savedTheme ? savedTheme !== "light" : appSettings.dark_mode;
-      setDarkMode(effectiveDark);
-      if (!savedTheme) {
-        localStorage.setItem("lcm_theme", effectiveDark ? "dark" : "light");
-      }
-      if (effectiveDark) {
-        document.documentElement.classList.add("dark");
-      } else {
-        document.documentElement.classList.remove("dark");
-      }
+      const effectivePreset = normalizeThemePreset(appSettings.theme_preset);
+      const effectiveMode = normalizeThemeMode(
+        appSettings.theme_mode ?? (appSettings.dark_mode ? "dark" : "light")
+      );
+      applyAndSyncTheme(effectivePreset, effectiveMode);
 
       await checkEnvironment(appSettings.nas_target_path);
       await Promise.all([scanCatalogs(appSettings.scan_root), refreshPresetsStatus()]);
@@ -223,16 +235,15 @@ export function App() {
   };
 
   const handleToggleTheme = () => {
-    const newMode = !darkMode;
-    setDarkMode(newMode);
-    localStorage.setItem("lcm_theme", newMode ? "dark" : "light");
-    if (newMode) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    const nextMode: ThemeMode = themeMode === "dark" ? "light" : "dark";
+    applyAndSyncTheme(themePreset, nextMode);
     if (settings) {
-      const updated = { ...settings, dark_mode: newMode };
+      const updated: AppSettings = {
+        ...settings,
+        theme_preset: themePreset,
+        theme_mode: nextMode,
+        dark_mode: nextMode === "dark",
+      };
       setSettings(updated);
       api.updateSettings(updated);
     }
@@ -240,11 +251,15 @@ export function App() {
 
   const handleSettingsSaved = (newSettings: AppSettings) => {
     setSettings(newSettings);
+    const nextPreset = normalizeThemePreset(newSettings.theme_preset);
+    const nextMode = normalizeThemeMode(newSettings.theme_mode);
+    applyAndSyncTheme(nextPreset, nextMode);
     handleRefresh(newSettings);
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface-canvas text-ink-primary transition-colors">
+    <TooltipProvider>
+      <div className="min-h-screen flex flex-col bg-surface-canvas text-ink-primary transition-colors">
       <TopBar
         env={env}
         scanRoot={settings?.scan_root ?? ""}
@@ -415,7 +430,9 @@ export function App() {
           }}
         />
       )}
-    </div>
+      </div>
+      <Toaster theme={themeMode} position="bottom-right" />
+    </TooltipProvider>
   );
 }
 export default App;

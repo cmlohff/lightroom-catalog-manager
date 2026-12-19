@@ -28,6 +28,8 @@ fn make_settings(machine_id: &str, machine_name: &str) -> AppSettings {
         zstd_compression_level: 1,
         auto_prune_after_snapshot: true,
         dark_mode: true,
+        theme_preset: "darkroom".to_string(),
+        theme_mode: "dark".to_string(),
         machine_id: machine_id.to_string(),
         machine_name: machine_name.to_string(),
         sync_presets_include_modules: false,

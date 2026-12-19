@@ -1,0 +1,37 @@
+/* ==========================================================================
+ * lohff-ui-kit — Geist Sans Variable Font (OFL-1.1)
+ * Trimmed to variable font only to keep the desktop bundle lean.
+ * ========================================================================== */
+
+@font-face {
+  font-family: "Geist";
+  src: url("./geist/Geist-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-geist: "Geist", system-ui, -apple-system, sans-serif;
+  --font-geist-regular: "Geist", system-ui, -apple-system, sans-serif;
+  --font-geist-medium: "Geist", system-ui, -apple-system, sans-serif;
+  --font-geist-bold: "Geist", system-ui, -apple-system, sans-serif;
+}
+
+.font-geist-regular {
+  font-family: var(--font-geist-regular);
+  font-weight: 400;
+  font-style: normal;
+}
+
+.font-geist-medium {
+  font-family: var(--font-geist-medium);
+  font-weight: 500;
+  font-style: normal;
+}
+
+.font-geist-bold {
+  font-family: var(--font-geist-bold);
+  font-weight: 700;
+  font-style: normal;
+}

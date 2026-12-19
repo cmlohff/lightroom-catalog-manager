@@ -1,0 +1,37 @@
+/* ==========================================================================
+ * lohff-ui-kit — Geist Mono Variable Font (OFL-1.1)
+ * Trimmed to variable font only to keep the desktop bundle lean.
+ * ========================================================================== */
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./geist-mono/GeistMono-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-geist-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-geist-mono-regular: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-geist-mono-medium: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-geist-mono-bold: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.font-geist-mono-regular {
+  font-family: var(--font-geist-mono-regular);
+  font-weight: 400;
+  font-style: normal;
+}
+
+.font-geist-mono-medium {
+  font-family: var(--font-geist-mono-medium);
+  font-weight: 500;
+  font-style: normal;
+}
+
+.font-geist-mono-bold {
+  font-family: var(--font-geist-mono-bold);
+  font-weight: 700;
+  font-style: normal;
+}

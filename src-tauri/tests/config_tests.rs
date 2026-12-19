@@ -1,5 +1,9 @@
-use lightroom_catalog_manager_lib::commands::catalog_commands::normalize_windows_path;
-use lightroom_catalog_manager_lib::models::AppSettings;
+use lightroom_catalog_manager_lib::commands::catalog_commands::{
+    normalize_windows_path, resolve_ui_kit_theme,
+};
+use lightroom_catalog_manager_lib::models::{
+    normalize_theme_mode, normalize_theme_preset, AppSettings,
+};
 
 #[test]
 fn test_default_app_settings() {
@@ -8,6 +12,8 @@ fn test_default_app_settings() {
     assert_eq!(settings.zstd_compression_level, 3);
     assert!(settings.auto_prune_after_snapshot);
     assert!(settings.dark_mode);
+    assert_eq!(settings.theme_preset, "darkroom");
+    assert_eq!(settings.theme_mode, "dark");
     assert!(!settings.sync_presets_include_modules);
     assert!(settings.backup_machine_preferences);
     assert_eq!(settings.presets_retention_count, 5);
@@ -35,6 +41,8 @@ fn test_settings_serialization_roundtrip() {
         zstd_compression_level: 9,
         auto_prune_after_snapshot: false,
         dark_mode: false,
+        theme_preset: "charcoal".to_string(),
+        theme_mode: "light".to_string(),
         machine_id: "test-machine-id-123".to_string(),
         machine_name: "Studio-Workstation".to_string(),
         sync_presets_include_modules: true,
@@ -51,6 +59,8 @@ fn test_settings_serialization_roundtrip() {
     assert_eq!(deserialized.zstd_compression_level, 9);
     assert!(!deserialized.auto_prune_after_snapshot);
     assert!(!deserialized.dark_mode);
+    assert_eq!(deserialized.theme_preset, "charcoal");
+    assert_eq!(deserialized.theme_mode, "light");
     assert!(deserialized.sync_presets_include_modules);
     assert!(!deserialized.backup_machine_preferences);
     assert_eq!(deserialized.presets_retention_count, 8);
@@ -72,6 +82,35 @@ fn test_settings_migration_defaults_for_phase5_fields() {
     assert!(!migrated.sync_presets_include_modules);
     assert!(migrated.backup_machine_preferences);
     assert_eq!(migrated.presets_retention_count, 5);
+    assert_eq!(migrated.theme_preset, "darkroom");
+    assert_eq!(migrated.theme_mode, "dark");
+}
+
+#[test]
+fn test_theme_resolution_and_fallbacks() {
+    assert_eq!(normalize_theme_preset("darkroom"), "darkroom");
+    assert_eq!(normalize_theme_preset("Charcoal"), "charcoal");
+    assert_eq!(normalize_theme_preset("ANTIGRAVITY"), "antigravity");
+    assert_eq!(normalize_theme_preset("neutral"), "neutral");
+    assert_eq!(normalize_theme_preset("unknown-preset"), "darkroom");
+
+    assert_eq!(normalize_theme_mode("dark"), "dark");
+    assert_eq!(normalize_theme_mode("LIGHT"), "light");
+    assert_eq!(normalize_theme_mode("sepia"), "dark");
+
+    let (darkroom_id, darkroom_mode) = resolve_ui_kit_theme("darkroom", "dark");
+    assert_eq!(darkroom_id, lohff_ui_kit::ThemeId::Darkroom);
+    assert_eq!(darkroom_mode, lohff_ui_kit::Mode::Dark);
+    let tokens = lohff_ui_kit::theme(darkroom_id, darkroom_mode);
+    assert_eq!(tokens.bg, lohff_ui_kit::Rgba::rgb(10, 10, 10));
+
+    let (neutral_id, neutral_mode) = resolve_ui_kit_theme("neutral", "light");
+    assert_eq!(neutral_id, lohff_ui_kit::ThemeId::Neutral);
+    assert_eq!(neutral_mode, lohff_ui_kit::Mode::Light);
+
+    let (fallback_id, fallback_mode) = resolve_ui_kit_theme("harbor", "auto");
+    assert_eq!(fallback_id, lohff_ui_kit::ThemeId::Darkroom);
+    assert_eq!(fallback_mode, lohff_ui_kit::Mode::Dark);
 }
 
 #[test]

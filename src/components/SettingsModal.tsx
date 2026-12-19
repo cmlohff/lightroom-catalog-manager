@@ -107,6 +107,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       zstd_compression_level: 3,
       auto_prune_after_snapshot: true,
       dark_mode: initialSettings.dark_mode,
+      theme_preset: initialSettings.theme_preset,
+      theme_mode: initialSettings.theme_mode,
       machine_id: initialSettings.machine_id,
       machine_name: initialSettings.machine_name,
       sync_presets_include_modules: false,

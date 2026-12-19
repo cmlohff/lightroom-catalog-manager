@@ -1,7 +1,9 @@
 use crate::core::config::{load_settings, save_settings};
 use crate::core::process::detect_adobe_apps_running;
 use crate::core::scanner::scan_catalogs_in_root;
-use crate::models::{AppSettings, CatalogInfo, EnvironmentStatus};
+use crate::models::{
+    normalize_theme_mode, normalize_theme_preset, AppSettings, CatalogInfo, EnvironmentStatus,
+};
 use std::path::{Path, PathBuf};
 
 #[tauri::command]
@@ -74,16 +76,92 @@ pub fn get_settings() -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
-pub fn update_settings(settings: AppSettings) -> Result<(), String> {
+pub fn update_settings(mut settings: AppSettings) -> Result<(), String> {
+    settings.theme_preset = normalize_theme_preset(&settings.theme_preset).to_string();
+    settings.theme_mode = normalize_theme_mode(&settings.theme_mode).to_string();
+    settings.dark_mode = settings.theme_mode == "dark";
     tracing::info!(
         scan_root = %settings.scan_root,
         nas_target_path = %settings.nas_target_path,
         retention_count = settings.retention_count,
         zstd_level = settings.zstd_compression_level,
         machine_name = %settings.machine_name,
+        theme_preset = %settings.theme_preset,
+        theme_mode = %settings.theme_mode,
         "Updating application settings"
     );
     save_settings(&settings)
+}
+
+pub fn resolve_ui_kit_theme(
+    preset: &str,
+    mode: &str,
+) -> (lohff_ui_kit::ThemeId, lohff_ui_kit::Mode) {
+    let normalized_preset = normalize_theme_preset(preset);
+    if !preset.trim().eq_ignore_ascii_case(normalized_preset) {
+        tracing::warn!(
+            preset = %preset,
+            fallback = normalized_preset,
+            "Unknown theme preset requested; falling back to default"
+        );
+    }
+    let normalized_mode = normalize_theme_mode(mode);
+    if !mode.trim().eq_ignore_ascii_case(normalized_mode) {
+        tracing::warn!(
+            mode = %mode,
+            fallback = normalized_mode,
+            "Unknown theme mode requested; falling back to default"
+        );
+    }
+    let theme_id = match normalized_preset {
+        "charcoal" => lohff_ui_kit::ThemeId::Charcoal,
+        "antigravity" => lohff_ui_kit::ThemeId::Antigravity,
+        "neutral" => lohff_ui_kit::ThemeId::Neutral,
+        _ => lohff_ui_kit::ThemeId::Darkroom,
+    };
+    let ui_mode = match normalized_mode {
+        "light" => lohff_ui_kit::Mode::Light,
+        _ => lohff_ui_kit::Mode::Dark,
+    };
+    (theme_id, ui_mode)
+}
+
+pub fn apply_theme_to_window(
+    window: &tauri::WebviewWindow,
+    preset: &str,
+    mode: &str,
+) -> Result<(), String> {
+    let (theme_id, ui_mode) = resolve_ui_kit_theme(preset, mode);
+    let tokens = lohff_ui_kit::theme(theme_id, ui_mode);
+    let bg = tokens.bg;
+    let tauri_theme = match ui_mode {
+        lohff_ui_kit::Mode::Dark => tauri::Theme::Dark,
+        lohff_ui_kit::Mode::Light => tauri::Theme::Light,
+    };
+    window
+        .set_background_color(Some(tauri::window::Color(bg.r, bg.g, bg.b, bg.a)))
+        .map_err(|e| format!("Failed to set window background color: {}", e))?;
+    window
+        .set_theme(Some(tauri_theme))
+        .map_err(|e| format!("Failed to set window theme: {}", e))?;
+    tracing::debug!(
+        preset = theme_id.slug(),
+        mode = ?ui_mode,
+        bg_r = bg.r,
+        bg_g = bg.g,
+        bg_b = bg.b,
+        "Applied native window chrome theme"
+    );
+    Ok(())
+}
+
+#[tauri::command]
+pub fn apply_window_theme(
+    window: tauri::WebviewWindow,
+    preset: String,
+    mode: String,
+) -> Result<(), String> {
+    apply_theme_to_window(&window, &preset, &mode)
 }
 
 #[tauri::command]

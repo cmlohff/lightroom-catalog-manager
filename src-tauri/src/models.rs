@@ -31,6 +31,32 @@ pub fn default_presets_retention_count() -> usize {
     5
 }
 
+pub fn default_theme_preset() -> String {
+    "darkroom".to_string()
+}
+
+pub fn default_theme_mode() -> String {
+    "dark".to_string()
+}
+
+pub fn normalize_theme_preset(preset: &str) -> &'static str {
+    match preset.trim().to_ascii_lowercase().as_str() {
+        "darkroom" => "darkroom",
+        "charcoal" => "charcoal",
+        "antigravity" => "antigravity",
+        "neutral" => "neutral",
+        _ => "darkroom",
+    }
+}
+
+pub fn normalize_theme_mode(mode: &str) -> &'static str {
+    match mode.trim().to_ascii_lowercase().as_str() {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "dark",
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub scan_root: String,
@@ -39,6 +65,10 @@ pub struct AppSettings {
     pub zstd_compression_level: i32,
     pub auto_prune_after_snapshot: bool,
     pub dark_mode: bool,
+    #[serde(default = "default_theme_preset")]
+    pub theme_preset: String,
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String,
     #[serde(default)]
     pub machine_id: String,
     #[serde(default)]
@@ -60,6 +90,8 @@ impl Default for AppSettings {
             zstd_compression_level: 3,
             auto_prune_after_snapshot: true,
             dark_mode: true,
+            theme_preset: default_theme_preset(),
+            theme_mode: default_theme_mode(),
             machine_id: uuid::Uuid::new_v4().to_string(),
             machine_name: default_machine_name(),
             sync_presets_include_modules: false,

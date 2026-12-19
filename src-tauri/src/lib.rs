@@ -7,6 +7,7 @@ use commands::catalog_commands::*;
 use commands::checkout_commands::*;
 use commands::presets_commands::*;
 use core::progress::OperationRegistry;
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -19,11 +20,25 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(OperationRegistry::default())
+        .setup(|app| {
+            let settings = core::config::load_settings();
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = commands::catalog_commands::apply_theme_to_window(
+                    &window,
+                    &settings.theme_preset,
+                    &settings.theme_mode,
+                ) {
+                    tracing::warn!(error = %e, "Failed to apply initial native window theme");
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             scan_catalogs,
             check_environment,
             get_settings,
             update_settings,
+            apply_window_theme,
             get_logs_dir,
             open_logs_folder,
             get_recent_logs,

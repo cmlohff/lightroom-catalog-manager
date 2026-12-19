@@ -1,50 +1,71 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* OFL variable fonts only (Geist & Geist Mono) */
+@import "./ui-kit/fonts/geist.css";
+@import "./ui-kit/fonts/geist-mono.css";
+
+/* lohff-ui-kit tokens, core primitives, Tailwind v4 bridge, and curated themes */
+@import "./ui-kit/tokens.css";
+@import "./ui-kit/primitives.css";
+@import "./ui-kit/tailwind.css";
+@import "./ui-kit/themes/charcoal.css";
+@import "./ui-kit/themes/darkroom.css";
+@import "./ui-kit/themes/antigravity.css";
+
+/* Compatibility aliases for existing Phase 1–5 screens until Phase 6B migration */
+@theme inline {
+  --color-surface-dark: var(--ui-bg);
+  --color-surface-canvas: var(--ui-bg);
+  --color-surface-card: var(--ui-surface);
+  --color-surface-elevated: var(--ui-surface-subtle);
+  --color-surface-border: var(--ui-border);
+  --color-surface-light: var(--ui-bg);
+  --color-surface-card-light: var(--ui-surface);
+  --color-surface-border-light: var(--ui-border);
+  --color-ink-primary: var(--ui-text);
+  --color-ink-secondary: color-mix(in srgb, var(--ui-text) 78%, var(--ui-text-muted));
+  --color-ink-muted: var(--ui-text-muted);
+  --color-brand-emerald: #2ECC71;
+  --color-brand-alert: #E74C3C;
+  --color-brand-blue: #3498DB;
+  --color-brand-amber: #F39C12;
+}
 
 @layer base {
-  :root {
-    --bg-canvas: 244 245 247;
-    --bg-surface: 255 255 255;
-    --bg-elevated: 238 240 244;
-    --border-subtle: 217 221 228;
-    --text-primary: 24 28 34;
-    --text-secondary: 74 85 104;
-    --text-muted: 107 114 128;
+  * {
+    border-color: var(--ui-border);
   }
 
-  .dark {
-    --bg-canvas: 30 34 39;
-    --bg-surface: 38 43 51;
-    --bg-elevated: 43 49 58;
-    --border-subtle: 50 56 66;
-    --text-primary: 255 255 255;
-    --text-secondary: 203 213 225;
-    --text-muted: 138 148 166;
-  }
-
+  html,
   body {
-    background-color: rgb(var(--bg-canvas));
-    color: rgb(var(--text-primary));
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background-color: var(--ui-bg);
+    color: var(--ui-text);
+    font-family: var(--ui-font-sans);
   }
 }
 
-/* Custom scrollbars */
+/* Windows WebView2 scrollbar styling backed by lohff-ui-kit tokens (.ui-scroll parity) */
+html,
+body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-scrollbar-thumb) var(--ui-scrollbar-track);
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: var(--ui-scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(138, 148, 166, 0.35);
-  border-radius: 4px;
+  background: var(--ui-scrollbar-thumb);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(138, 148, 166, 0.55);
+  background: var(--ui-scrollbar-thumb-hover);
 }

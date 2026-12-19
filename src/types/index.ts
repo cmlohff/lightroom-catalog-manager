@@ -1,3 +1,6 @@
+export type ThemePreset = "darkroom" | "charcoal" | "antigravity" | "neutral";
+export type ThemeMode = "dark" | "light";
+
 export interface AppSettings {
   scan_root: string;
   nas_target_path: string;
@@ -5,6 +8,8 @@ export interface AppSettings {
   zstd_compression_level: number;
   auto_prune_after_snapshot: boolean;
   dark_mode: boolean;
+  theme_preset: ThemePreset;
+  theme_mode: ThemeMode;
   machine_id: string;
   machine_name: string;
   sync_presets_include_modules: boolean;

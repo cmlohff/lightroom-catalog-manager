@@ -411,17 +411,26 @@ fn write_sidecar_atomic(archive_path: &Path, digest: &str, filename: &str) -> Re
 
 fn unique_timestamped_archive_name(dir: &Path, prefix: &str) -> String {
     let ts = Local::now().format("%Y-%m-%d_%H%M%S").to_string();
-    let base_name = format!("{}_{}.tar.zst", prefix, ts);
-    if !dir.join(&base_name).exists() {
-        return base_name;
-    }
-    for seq in 1..=9999u32 {
-        let candidate = format!("{}_{}_{:02}.tar.zst", prefix, ts, seq);
-        if !dir.join(&candidate).exists() {
-            return candidate;
+    let ts_dt = NaiveDateTime::parse_from_str(&ts, "%Y-%m-%d_%H%M%S").ok();
+    let mut max_seq: Option<u32> = None;
+    if let (Some(target_dt), Ok(entries)) = (ts_dt, fs::read_dir(dir)) {
+        for entry in entries.flatten() {
+            if let Some(fname) = entry.file_name().to_str() {
+                if let Some((dt, seq)) = parse_presets_archive_timestamp(fname, prefix) {
+                    if dt == target_dt {
+                        max_seq = Some(max_seq.map_or(seq, |m| m.max(seq)));
+                    }
+                }
+            }
         }
     }
-    format!("{}_{}_{}.tar.zst", prefix, ts, uuid::Uuid::new_v4())
+    match max_seq {
+        None => format!("{}_{}.tar.zst", prefix, ts),
+        Some(seq) => match seq.checked_add(1) {
+            Some(next) => format!("{}_{}_{:02}.tar.zst", prefix, ts, next),
+            None => format!("{}_{}_{}.tar.zst", prefix, ts, uuid::Uuid::new_v4()),
+        },
+    }
 }
 
 fn parse_presets_archive_timestamp(filename: &str, prefix: &str) -> Option<(NaiveDateTime, u32)> {

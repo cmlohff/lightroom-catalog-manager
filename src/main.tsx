@@ -2,14 +2,11 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./styles/globals.css";
+import { applyDocumentTheme, readCachedTheme } from "./lib/theme";
 
-// Apply persisted theme before React mounts to prevent a white flash on startup
-const savedTheme = localStorage.getItem("lcm_theme");
-if (savedTheme === "light") {
-  document.documentElement.classList.remove("dark");
-} else {
-  document.documentElement.classList.add("dark");
-}
+// Apply persisted theme preset and mode before React mounts to prevent flash on startup
+const { preset, mode } = readCachedTheme();
+applyDocumentTheme(preset, mode);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
