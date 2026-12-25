@@ -1,30 +1,27 @@
-import React, { useEffect, useRef, useState } from "react";
 import {
-  History,
-  Trash2,
-  HardDrive,
-  Server,
   AlertCircle,
-  ShieldCheck,
-  RotateCcw,
-  Copy,
-  Check,
-  CloudUpload,
   Ban,
-  Loader2,
+  Check,
   CheckCircle2,
+  CloudUpload,
+  Copy,
+  HardDrive,
+  History,
+  Loader2,
+  RotateCcw,
+  Server,
+  ShieldCheck,
+  Trash2,
 } from "lucide-react";
-import { BackupFileMeta, CatalogInfo, ProgressEvent, RetentionReport } from "../types";
+import type React from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
+import type { BackupFileMeta, CatalogInfo, ProgressEvent, RetentionReport } from "../types";
 import { formatBytes } from "../utils/format";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "./ui/sheet";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
@@ -33,13 +30,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Progress } from "./ui/progress";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "./ui/sheet";
 import { toast } from "./ui/sonner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 interface BackupsDrawerProps {
   catalog: CatalogInfo | null;
@@ -70,7 +72,10 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const [pushingPath, setPushingPath] = useState<string | null>(null);
   const [pushCancelling, setPushCancelling] = useState(false);
   const [pushProgress, setPushProgress] = useState<ProgressEvent | null>(null);
-  const [pushNotice, setPushNotice] = useState<{ kind: "success" | "cancelled"; text: string } | null>(null);
+  const [pushNotice, setPushNotice] = useState<{
+    kind: "success" | "cancelled";
+    text: string;
+  } | null>(null);
   const pushOpIdRef = useRef<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
@@ -107,14 +112,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (catalog) {
-      setActiveTab("backups");
-      loadData();
-    }
-  }, [catalog]);
-
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     if (!catalog) return;
     setLoading(true);
     setActionError(null);
@@ -127,13 +125,20 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       setBackups(list);
       setQuarantinedFiles(qList);
       setRetentionReport(ret);
-    } catch (err: any) {
-      setActionError(typeof err === "string" ? err : err.message || "Failed to load backups");
+    } catch (err: unknown) {
+      setActionError(formatIpcError(err, "Failed to load backups"));
       console.error(err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [catalog, retentionLimit]);
+
+  useEffect(() => {
+    if (catalog) {
+      setActiveTab("backups");
+      void loadData();
+    }
+  }, [catalog, loadData]);
 
   const executePruneExpired = async () => {
     if (!retentionReport || retentionReport.expired_candidates.length === 0) return;
@@ -147,8 +152,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       await loadData();
       onDataChanged();
       setConfirmAction(null);
-    } catch (err: any) {
-      setActionError(typeof err === "string" ? err : err.message || "Failed to prune expired backups");
+    } catch (err: unknown) {
+      setActionError(formatIpcError(err, "Failed to prune expired backups"));
       console.error(err);
     } finally {
       setDeleting(false);
@@ -173,8 +178,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       await loadData();
       onDataChanged();
       setConfirmAction(null);
-    } catch (err: any) {
-      setActionError(typeof err === "string" ? err : err.message || "Failed to delete backup");
+    } catch (err: unknown) {
+      setActionError(formatIpcError(err, "Failed to delete backup"));
       console.error(err);
     } finally {
       setDeleting(false);
@@ -200,10 +205,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       await loadData();
       onDataChanged();
       setConfirmAction(null);
-    } catch (err: any) {
-      setActionError(
-        typeof err === "string" ? err : err.message || "Failed to delete quarantined files"
-      );
+    } catch (err: unknown) {
+      setActionError(formatIpcError(err, "Failed to delete quarantined files"));
       console.error(err);
     } finally {
       setDeleting(false);
@@ -238,7 +241,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
           catalog_name: catalog.catalog_name,
           local_backup_path: backup.path,
         },
-        (ev) => setPushProgress(ev)
+        (ev) => setPushProgress(ev),
       );
       const text = rep.already_synced
         ? `"${backup.filename}" is already present and BLAKE3-verified on NAS.`
@@ -251,8 +254,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       }
       await loadData();
       onDataChanged();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Failed to push backup to NAS";
+    } catch (err: unknown) {
+      const msg = formatIpcError(err, "Failed to push backup to NAS");
       if (msg === "OPERATION_CANCELLED") {
         setPushNotice({
           kind: "cancelled",
@@ -333,7 +336,10 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
               <TabsList variant="line" className="h-9 gap-4">
                 <TabsTrigger value="backups" className="px-1 text-xs">
                   Backups
-                  <Badge variant="secondary" className="ml-1 px-1.5 py-0 font-mono text-[10px] tabular-nums">
+                  <Badge
+                    variant="secondary"
+                    className="ml-1 px-1.5 py-0 font-mono text-[10px] tabular-nums"
+                  >
                     {backups.length}
                   </Badge>
                 </TabsTrigger>
@@ -391,7 +397,10 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
                 {/* Quarantine Shortcut Banner */}
                 {quarantinedFiles.length > 0 && (
-                  <Alert variant="warning" className="flex items-center justify-between gap-3 py-2.5">
+                  <Alert
+                    variant="warning"
+                    className="flex items-center justify-between gap-3 py-2.5"
+                  >
                     <div className="flex items-center gap-2">
                       <AlertCircle className="size-4 shrink-0" strokeWidth={1.75} />
                       <span className="text-xs font-medium tabular-nums">
@@ -399,11 +408,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                         {quarantinedFiles.length === 1 ? "" : "s"} found
                       </span>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => setActiveTab("quarantine")}
-                    >
+                    <Button variant="outline" size="xs" onClick={() => setActiveTab("quarantine")}>
                       Review
                     </Button>
                   </Alert>
@@ -440,8 +445,8 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                             ? Math.min(
                                 100,
                                 Math.round(
-                                  (pushProgress.bytes_processed / pushProgress.total_bytes) * 100
-                                )
+                                  (pushProgress.bytes_processed / pushProgress.total_bytes) * 100,
+                                ),
                               )
                             : null;
 
@@ -698,12 +703,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
           {/* Footer */}
           <SheetFooter className="flex-row items-center justify-end border-t border-border bg-muted/40 px-5 py-3">
-            <Button
-              variant="outline"
-              className="h-9"
-              onClick={onClose}
-              disabled={isBusy}
-            >
+            <Button variant="outline" className="h-9" onClick={onClose} disabled={isBusy}>
               Close
             </Button>
           </SheetFooter>

@@ -194,8 +194,7 @@ pub fn normalize_windows_path(p: &str) -> String {
         return String::new();
     }
     let converted = trimmed.replace('/', "\\");
-    if converted.starts_with(r"\\") {
-        let rest = &converted[2..];
+    if let Some(rest) = converted.strip_prefix(r"\\") {
         let segments: Vec<&str> = rest.split('\\').filter(|s| !s.is_empty()).collect();
         format!(r"\\{}", segments.join("\\"))
     } else {

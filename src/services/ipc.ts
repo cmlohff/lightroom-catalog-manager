@@ -1,5 +1,5 @@
-import { invoke, Channel } from "@tauri-apps/api/core";
-import {
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type {
   AppSettings,
   BackupEntry,
   BackupFileMeta,
@@ -69,7 +69,7 @@ export const api = {
 
   pushBackupToNas: async (
     request: PushBackupToNasRequest,
-    onProgress: (event: ProgressEvent) => void
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<ReplicationReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onProgress;
@@ -81,7 +81,7 @@ export const api = {
 
   createSnapshot: async (
     request: SnapshotRequest,
-    onProgress: (event: ProgressEvent) => void
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<SnapshotReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onProgress;
@@ -93,7 +93,7 @@ export const api = {
 
   prepareTravelBundle: async (
     request: PrepareTravelBundleRequest,
-    onProgress: (event: ProgressEvent) => void
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<PrepareTravelBundleReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onProgress;
@@ -105,7 +105,7 @@ export const api = {
 
   restoreSnapshot: async (
     request: RestoreRequest,
-    onProgress: (event: ProgressEvent) => void
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<RestoreReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onProgress;
@@ -117,7 +117,7 @@ export const api = {
 
   checkoutCatalog: async (
     request: CheckoutRequest,
-    onProgress: (event: ProgressEvent) => void
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<CheckoutReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onProgress;
@@ -133,7 +133,7 @@ export const api = {
 
   checkinCatalog: async (
     request: CheckinRequest,
-    onProgress: (event: ProgressEvent) => void
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<CheckinReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onProgress;
@@ -145,7 +145,7 @@ export const api = {
 
   pullCheckin: async (
     request: PullCheckinRequest,
-    onProgress: (event: ProgressEvent) => void
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<PullCheckinReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onProgress;
@@ -159,17 +159,14 @@ export const api = {
     return await invoke("force_release_lease", { catalogName });
   },
 
-  getCatalogBackups: async (
-    catalogDir: string,
-    catalogName: string
-  ): Promise<BackupFileMeta[]> => {
+  getCatalogBackups: async (catalogDir: string, catalogName: string): Promise<BackupFileMeta[]> => {
     return await invoke("get_catalog_backups", { catalogDir, catalogName });
   },
 
   evaluateRetention: async (
     catalogDir: string,
     catalogName: string,
-    maxCopies: number
+    maxCopies: number,
   ): Promise<RetentionReport> => {
     return await invoke("evaluate_retention", {
       catalogDir,
@@ -196,7 +193,7 @@ export const api = {
 
   pushGlobalPresets: async (
     operationId: string,
-    onEvent: (event: ProgressEvent) => void
+    onEvent: (event: ProgressEvent) => void,
   ): Promise<PresetsPushReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onEvent;
@@ -209,7 +206,7 @@ export const api = {
   pullGlobalPresets: async (
     operationId: string,
     mirrorDeletions: boolean,
-    onEvent: (event: ProgressEvent) => void
+    onEvent: (event: ProgressEvent) => void,
   ): Promise<PresetsPullReport> => {
     const channel = new Channel<ProgressEvent>();
     channel.onmessage = onEvent;

@@ -1,4 +1,3 @@
-import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -9,7 +8,11 @@ import {
   Loader2,
   Server,
 } from "lucide-react";
-import {
+import type React from "react";
+import { useEffect, useRef, useState } from "react";
+import { formatIpcError } from "../lib/errors";
+import { api } from "../services/ipc";
+import type {
   BackupFileMeta,
   CatalogInfo,
   CheckoutReport,
@@ -17,8 +20,10 @@ import {
   PresetsPullReport,
   ProgressEvent,
 } from "../types";
-import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -27,9 +32,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Progress } from "./ui/progress";
@@ -54,11 +56,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const hasNasPresets = Boolean(
     presetsStatus &&
       presetsStatus.status !== "Offline" &&
-      presetsStatus.status !== "NasNotInitialized"
+      presetsStatus.status !== "NasNotInitialized",
   );
   const [note, setNote] = useState("");
   const [includeSmartPreviews, setIncludeSmartPreviews] = useState(
-    Boolean(catalog?.nas_smart_previews_available)
+    Boolean(catalog?.nas_smart_previews_available),
   );
   const [pullPresets, setPullPresets] = useState(hasNasPresets && !photoshopRunning);
   const [latestNasBackup, setLatestNasBackup] = useState<BackupFileMeta | null>(null);
@@ -76,7 +78,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   useEffect(() => {
     if (!catalog) return;
     setIncludeSmartPreviews(catalog.nas_smart_previews_available);
-    setPullPresets(hasNasPresets && !photoshopRunning);
     setPresetsPullReport(null);
     setPresetsWarning(null);
     setLoadingMeta(true);
@@ -91,6 +92,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       })
       .finally(() => setLoadingMeta(false));
   }, [catalog]);
+
+  useEffect(() => {
+    if (!catalog) return;
+    setPullPresets(hasNasPresets && !photoshopRunning);
+  }, [catalog, hasNasPresets, photoshopRunning]);
 
   if (!catalog) return null;
 
@@ -114,7 +120,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           include_smart_previews: includeSmartPreviews && catalog.nas_smart_previews_available,
           note: note.trim() || undefined,
         },
-        (ev) => setProgress(ev)
+        (ev) => setProgress(ev),
       );
       setReport(res);
       if (pullPresets && hasNasPresets && !photoshopRunning) {
@@ -123,17 +129,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           operationIdRef.current = presetsOpId;
           const pRes = await api.pullGlobalPresets(presetsOpId, false, (ev) => setProgress(ev));
           setPresetsPullReport(pRes);
-        } catch (pErr: any) {
-          const pMsg =
-            typeof pErr === "string"
-              ? pErr
-              : pErr?.message || "Failed to pull global presets";
+        } catch (pErr: unknown) {
+          const pMsg = formatIpcError(pErr, "Failed to pull global presets");
           setPresetsWarning(`Catalog checked out, but global presets pull failed: ${pMsg}`);
         }
       }
       onSuccess();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Checkout failed";
+    } catch (err: unknown) {
+      const msg = formatIpcError(err, "Checkout failed");
       if (msg === "OPERATION_CANCELLED") {
         setCancelled(true);
       } else {
@@ -162,16 +165,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     determinate && progress
       ? Math.min(100, Math.round((progress.bytes_processed / progress.total_bytes) * 100))
       : progress?.phase === "Complete"
-      ? 100
-      : progress?.phase === "ExtractingSmartPreviews"
-      ? 80
-      : progress?.phase === "Promoting"
-      ? 70
-      : progress?.phase === "CheckingIntegrity"
-      ? 55
-      : progress?.phase === "Extracting"
-      ? 35
-      : 15;
+        ? 100
+        : progress?.phase === "ExtractingSmartPreviews"
+          ? 80
+          : progress?.phase === "Promoting"
+            ? 70
+            : progress?.phase === "CheckingIntegrity"
+              ? 55
+              : progress?.phase === "Extracting"
+                ? 35
+                : 15;
 
   return (
     <Dialog
@@ -307,7 +310,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <Label
                       htmlFor="pullGlobalPresetsCheckout"
                       className={`text-xs font-semibold ${
-                        photoshopRunning ? "text-muted-foreground" : "cursor-pointer text-foreground"
+                        photoshopRunning
+                          ? "text-muted-foreground"
+                          : "cursor-pointer text-foreground"
                       }`}
                     >
                       Also pull latest Global Presets &amp; Profiles
@@ -455,8 +460,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               {progress?.phase === "Promoting"
                 ? "Finalizing..."
                 : cancelling
-                ? "Cancelling..."
-                : "Cancel"}
+                  ? "Cancelling..."
+                  : "Cancel"}
             </Button>
           ) : (
             <>

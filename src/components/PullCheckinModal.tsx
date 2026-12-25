@@ -1,7 +1,11 @@
-import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, Loader2 } from "lucide-react";
-import { CatalogInfo, ProgressEvent, PullCheckinReport } from "../types";
+import type React from "react";
+import { useState } from "react";
+import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
+import type { CatalogInfo, ProgressEvent, PullCheckinReport } from "../types";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
@@ -10,8 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
 import { Progress } from "./ui/progress";
 
 interface PullCheckinModalProps {
@@ -35,9 +37,7 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
   if (!catalog) return null;
 
   const checkin =
-    catalog.checkout_status.state === "CheckinPendingPull"
-      ? catalog.checkout_status.checkin
-      : null;
+    catalog.checkout_status.state === "CheckinPendingPull" ? catalog.checkout_status.checkin : null;
 
   const handlePull = async () => {
     setRunning(true);
@@ -51,12 +51,12 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
           catalog_dir: catalog.catalog_dir,
           catalog_name: catalog.catalog_name,
         },
-        (ev) => setProgress(ev)
+        (ev) => setProgress(ev),
       );
       setReport(res);
       onSuccess();
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err.message || "Pull failed");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Pull failed"));
     } finally {
       setRunning(false);
       onRunningChange?.(false);
@@ -68,12 +68,12 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
     determinate && progress
       ? Math.min(100, Math.round((progress.bytes_processed / progress.total_bytes) * 100))
       : progress?.phase === "Complete"
-      ? 100
-      : progress?.phase === "Promoting"
-      ? 85
-      : progress?.phase === "CheckingIntegrity"
-      ? 65
-      : 25;
+        ? 100
+        : progress?.phase === "Promoting"
+          ? 85
+          : progress?.phase === "CheckingIntegrity"
+            ? 65
+            : 25;
 
   return (
     <Dialog
@@ -98,9 +98,7 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
               <Download className="size-5" strokeWidth={1.75} />
             </div>
             <div className="min-w-0">
-              <DialogTitle className="text-[15px] font-semibold">
-                Pull Latest Check-In
-              </DialogTitle>
+              <DialogTitle className="text-[15px] font-semibold">Pull Latest Check-In</DialogTitle>
               <DialogDescription className="truncate font-mono text-xs">
                 {catalog.catalog_name}
               </DialogDescription>

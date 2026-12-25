@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TopBar } from "../components/TopBar";
 import { TooltipProvider } from "../components/ui/tooltip";
-import { EnvironmentStatus } from "../types";
+import type { EnvironmentStatus } from "../types";
 
 const mockEnv: EnvironmentStatus = {
   lightroom_running: false,
@@ -26,7 +26,7 @@ describe("TopBar", () => {
           darkMode={true}
           onToggleTheme={vi.fn()}
         />
-      </TooltipProvider>
+      </TooltipProvider>,
     );
 
     expect(screen.getByText("Local D:")).toBeInTheDocument();
@@ -45,7 +45,7 @@ describe("TopBar", () => {
           darkMode={false}
           onToggleTheme={vi.fn()}
         />
-      </TooltipProvider>
+      </TooltipProvider>,
     );
 
     expect(screen.getByText("Local:")).toBeInTheDocument();

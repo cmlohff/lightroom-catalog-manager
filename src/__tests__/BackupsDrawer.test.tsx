@@ -1,9 +1,9 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BackupsDrawer } from "../components/BackupsDrawer";
 import { TooltipProvider } from "../components/ui/tooltip";
-import { BackupFileMeta, CatalogInfo } from "../types";
 import { api } from "../services/ipc";
+import type { BackupFileMeta, CatalogInfo } from "../types";
 
 vi.mock("../services/ipc", () => ({
   api: {
@@ -92,7 +92,7 @@ describe("BackupsDrawer", () => {
           onRestoreFromBackup={vi.fn()}
           onDataChanged={vi.fn()}
         />
-      </TooltipProvider>
+      </TooltipProvider>,
     );
 
     await waitFor(() => {
@@ -122,7 +122,7 @@ describe("BackupsDrawer", () => {
           onRestoreFromBackup={onRestoreFromBackup}
           onDataChanged={vi.fn()}
         />
-      </TooltipProvider>
+      </TooltipProvider>,
     );
 
     await waitFor(() => {

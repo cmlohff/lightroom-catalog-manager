@@ -506,19 +506,32 @@ fn prune_versioned_archives(
     pruned
 }
 
-fn write_tar_zst_files<F>(
-    dest_tmp_path: &Path,
-    files: &[(String, PathBuf)],
+struct TarZstWriteOptions<'a> {
+    dest_tmp_path: &'a Path,
+    files: &'a [(String, PathBuf)],
     total_bytes: u64,
     compression_level: i32,
-    phase: &str,
-    message: &str,
-    cancel_flag: &AtomicBool,
+    phase: &'a str,
+    message: &'a str,
+    cancel_flag: &'a AtomicBool,
+}
+
+fn write_tar_zst_files<F>(
+    opts: TarZstWriteOptions<'_>,
     progress_cb: &F,
 ) -> Result<(String, u64), String>
 where
     F: Fn(ProgressEvent),
 {
+    let TarZstWriteOptions {
+        dest_tmp_path,
+        files,
+        total_bytes,
+        compression_level,
+        phase,
+        message,
+        cancel_flag,
+    } = opts;
     let raw_file = File::create(dest_tmp_path).map_err(|e| {
         format!("Failed to create temporary archive {:?}: {}", dest_tmp_path, e)
     })?;
@@ -931,13 +944,15 @@ pub fn create_local_presets_rollback_scoped(
     let cancel_flag = AtomicBool::new(false);
 
     let (digest, _) = write_tar_zst_files(
-        &tmp_path,
-        &files_to_pack,
-        total_bytes,
-        3,
-        "CreatingRollback",
-        "Saving local presets rollback snapshot...",
-        &cancel_flag,
+        TarZstWriteOptions {
+            dest_tmp_path: &tmp_path,
+            files: &files_to_pack,
+            total_bytes,
+            compression_level: 3,
+            phase: "CreatingRollback",
+            message: "Saving local presets rollback snapshot...",
+            cancel_flag: &cancel_flag,
+        },
         &|_| {},
     )?;
 
@@ -1031,13 +1046,15 @@ where
     let mut tmp_guard = AutoCleanPath::file(tmp_path.clone());
 
     let (digest, _) = write_tar_zst_files(
-        &tmp_path,
-        &files_to_pack,
-        total_bytes,
-        settings.zstd_compression_level,
-        "BackingUpPrefs",
-        "Backing up per-machine Lightroom preferences (disaster recovery)...",
-        cancel_flag,
+        TarZstWriteOptions {
+            dest_tmp_path: &tmp_path,
+            files: &files_to_pack,
+            total_bytes,
+            compression_level: settings.zstd_compression_level,
+            phase: "BackingUpPrefs",
+            message: "Backing up per-machine Lightroom preferences (disaster recovery)...",
+            cancel_flag,
+        },
         progress_cb,
     )?;
 
@@ -1117,13 +1134,15 @@ where
     let mut tmp_guard = AutoCleanPath::file(tmp_archive_path.clone());
 
     let (archive_blake3, compressed_bytes) = write_tar_zst_files(
-        &tmp_archive_path,
-        &files_to_pack,
-        uncompressed_bytes,
-        settings.zstd_compression_level,
-        "Compressing",
-        &format!("Compressing {} preset file(s) to NAS...", files_to_pack.len()),
-        cancel_flag,
+        TarZstWriteOptions {
+            dest_tmp_path: &tmp_archive_path,
+            files: &files_to_pack,
+            total_bytes: uncompressed_bytes,
+            compression_level: settings.zstd_compression_level,
+            phase: "Compressing",
+            message: &format!("Compressing {} preset file(s) to NAS...", files_to_pack.len()),
+            cancel_flag,
+        },
         &progress_cb,
     )?;
 

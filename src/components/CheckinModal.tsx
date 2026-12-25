@@ -1,4 +1,3 @@
-import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -9,7 +8,11 @@ import {
   Loader2,
   ShieldAlert,
 } from "lucide-react";
-import {
+import type React from "react";
+import { useEffect, useRef, useState } from "react";
+import { formatIpcError } from "../lib/errors";
+import { api } from "../services/ipc";
+import type {
   CatalogInfo,
   CheckinConflictReport,
   CheckinReport,
@@ -18,8 +21,10 @@ import {
   PresetsPushReport,
   ProgressEvent,
 } from "../types";
-import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -28,13 +33,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
 import { Label } from "./ui/label";
 import { Progress } from "./ui/progress";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { toast } from "./ui/sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 interface CheckinModalProps {
   catalog: CatalogInfo | null;
@@ -86,10 +88,8 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
     api
       .checkCheckinConflicts(catalog.catalog_name)
       .then((res) => setConflict(res))
-      .catch((err: any) => {
-        setPreflightError(
-          typeof err === "string" ? err : err.message || "Failed to verify NAS lease status"
-        );
+      .catch((err: unknown) => {
+        setPreflightError(formatIpcError(err, "Failed to verify NAS lease status"));
       })
       .finally(() => setCheckingConflicts(false));
   }, [catalog]);
@@ -122,7 +122,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
           catalog_name: catalog.catalog_name,
           force_overwrite: Boolean(conflict?.has_conflict && confirmOverwrite),
         },
-        (ev) => setProgress(ev)
+        (ev) => setProgress(ev),
       );
       setReport(res);
       if (pushPresets && showPushPresetsOption) {
@@ -131,17 +131,14 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
           operationIdRef.current = presetsOpId;
           const pRes = await api.pushGlobalPresets(presetsOpId, (ev) => setProgress(ev));
           setPresetsPushReport(pRes);
-        } catch (pErr: any) {
-          const pMsg =
-            typeof pErr === "string"
-              ? pErr
-              : pErr?.message || "Failed to push global presets";
+        } catch (pErr: unknown) {
+          const pMsg = formatIpcError(pErr, "Failed to push global presets");
           setPresetsWarning(`Catalog checked in, but global presets push failed: ${pMsg}`);
         }
       }
       onSuccess();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Check-in failed";
+    } catch (err: unknown) {
+      const msg = formatIpcError(err, "Check-in failed");
       if (msg === "OPERATION_CANCELLED") {
         setCancelled(true);
       } else {
@@ -408,7 +405,10 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                           onClick={() => handleCopyHash(report.last_checkin.checkin_backup_blake3)}
                         >
                           {copiedHash ? (
-                            <Check className="size-3.5 text-positive-foreground" strokeWidth={1.75} />
+                            <Check
+                              className="size-3.5 text-positive-foreground"
+                              strokeWidth={1.75}
+                            />
                           ) : (
                             <Copy className="size-3.5" strokeWidth={1.75} />
                           )}
@@ -469,8 +469,8 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
               {progress?.phase === "ReleasingLease"
                 ? "Finalizing..."
                 : cancelling
-                ? "Cancelling..."
-                : "Cancel"}
+                  ? "Cancelling..."
+                  : "Cancel"}
             </Button>
           ) : (
             <>

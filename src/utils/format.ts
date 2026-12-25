@@ -4,7 +4,7 @@ export function formatBytes(bytes: number, decimals = 1): string {
   const sizes = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
   if (i === 0) return `${Math.round(bytes)} B`;
-  return `${(bytes / Math.pow(k, i)).toFixed(decimals)} ${sizes[i]}`;
+  return `${(bytes / k ** i).toFixed(decimals)} ${sizes[i]}`;
 }
 
 export function splitBytesForKpi(bytes: number): {
@@ -21,7 +21,7 @@ export function splitBytesForKpi(bytes: number): {
   if (i === 0) {
     return { value: Math.round(bytes), suffix: " B", maximumFractionDigits: 0 };
   }
-  const val = bytes / Math.pow(k, i);
+  const val = bytes / k ** i;
   const decimals = i >= 3 ? 2 : 1;
   return {
     value: Number(val.toFixed(decimals)),

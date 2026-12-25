@@ -1,27 +1,34 @@
-import React, { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  Settings,
-  Folder,
-  Server,
-  Sliders,
-  Save,
-  RotateCcw,
-  Monitor,
-  Layers,
-  FileText,
-  FolderOpen,
+  AlertTriangle,
+  Check,
   ChevronDown,
   ChevronRight,
-  RefreshCw,
-  Palette,
-  Sun,
+  FileText,
+  Folder,
+  FolderOpen,
+  Layers,
+  Monitor,
   Moon,
-  Check,
-  AlertTriangle,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Server,
+  Settings,
+  Sliders,
+  Sun,
 } from "lucide-react";
-import { AppSettings, ThemeMode, ThemePreset } from "../types";
+import type React from "react";
+import { useState } from "react";
+import { cn } from "@/lib/utils";
+import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
+import type { AppSettings, ThemeMode, ThemePreset } from "../types";
+import { Alert, AlertDescription } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -30,16 +37,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import { Alert, AlertDescription } from "./ui/alert";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Slider } from "./ui/slider";
 import { toast } from "./ui/sonner";
-import { cn } from "@/lib/utils";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -108,10 +110,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [recentLogs, setRecentLogs] = useState<string[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
 
-  const handleBrowseFolder = async (
-    field: "scan_root" | "nas_target_path",
-    title: string
-  ) => {
+  const handleBrowseFolder = async (field: "scan_root" | "nas_target_path", title: string) => {
     try {
       const currentValue = settings[field]?.trim();
       const selected = await open({
@@ -123,16 +122,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (typeof selected === "string" && selected.trim().length > 0) {
         setSettings((prev) => ({ ...prev, [field]: selected }));
       }
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err?.message || "Failed to open folder picker");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to open folder picker"));
     }
   };
 
   const handleOpenLogsFolder = async () => {
     try {
       await api.openLogsFolder();
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err?.message || "Failed to open logs folder");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to open logs folder"));
     }
   };
 
@@ -141,8 +140,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const lines = await api.getRecentLogs(120);
       setRecentLogs(lines);
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err?.message || "Failed to read logs");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to read logs"));
     } finally {
       setLoadingLogs(false);
     }
@@ -174,8 +173,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       toast.success("Settings saved");
       onSave(settings);
       onClose();
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err.message || "Failed to save settings");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to save settings"));
     } finally {
       setSaving(false);
     }
@@ -300,7 +299,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     variant="outline"
                     size="sm"
                     className="h-8 shrink-0 text-xs"
-                    onClick={() => handleBrowseFolder("scan_root", "Select Lightroom Catalog Folder")}
+                    onClick={() =>
+                      handleBrowseFolder("scan_root", "Select Lightroom Catalog Folder")
+                    }
                   >
                     <FolderOpen className="size-4" strokeWidth={1.75} />
                     Browse...
@@ -354,7 +355,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Sliders className="size-3.5 text-warning-foreground" strokeWidth={1.75} />
                     Retention Policy: Keep Latest Copies per Catalog
                   </Label>
-                  <Badge variant="secondary" className="border border-border font-mono tabular-nums">
+                  <Badge
+                    variant="secondary"
+                    className="border border-border font-mono tabular-nums"
+                  >
                     {settings.retention_count} backups
                   </Badge>
                 </div>
@@ -363,9 +367,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   max={10}
                   step={1}
                   value={[settings.retention_count]}
-                  onValueChange={([val]) =>
-                    setSettings({ ...settings, retention_count: val ?? 3 })
-                  }
+                  onValueChange={([val]) => setSettings({ ...settings, retention_count: val ?? 3 })}
                 />
                 <div className="flex justify-between font-mono text-[10px] text-muted-foreground tabular-nums">
                   <span>1</span>
@@ -402,7 +404,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           "rounded-[var(--ui-radius-btn)] border px-2 py-2 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           active
                             ? "border-accent bg-card text-foreground ring-1 ring-accent"
-                            : "border-border bg-card/50 text-muted-foreground hover:text-foreground"
+                            : "border-border bg-card/50 text-muted-foreground hover:text-foreground",
                         )}
                       >
                         <div className="text-[11px] font-semibold">{opt.title}</div>
@@ -446,8 +448,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Automatically prune expired backups after each snapshot
                   </Label>
                   <p className="text-[11px] text-muted-foreground tabular-nums">
-                    Local and NAS backups exceeding your retention limit ({settings.retention_count})
-                    are cleaned up automatically.
+                    Local and NAS backups exceeding your retention limit ({settings.retention_count}
+                    ) are cleaned up automatically.
                   </p>
                 </div>
               </div>
@@ -478,8 +480,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Back up per-machine Lightroom preferences
                     </Label>
                     <p className="text-[11px] text-muted-foreground">
-                      Saves <code className="font-mono text-foreground">Lightroom\Preferences\</code>{" "}
-                      per PC on NAS for disaster recovery only (never synced across machines).
+                      Saves{" "}
+                      <code className="font-mono text-foreground">Lightroom\Preferences\</code> per
+                      PC on NAS for disaster recovery only (never synced across machines).
                     </p>
                   </div>
                 </div>
@@ -514,7 +517,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <Label className="text-xs font-semibold text-foreground">
                     Preset Archive Retention (NAS &amp; Local Rollbacks)
                   </Label>
-                  <Badge variant="secondary" className="border border-border font-mono tabular-nums">
+                  <Badge
+                    variant="secondary"
+                    className="border border-border font-mono tabular-nums"
+                  >
                     {settings.presets_retention_count} copies
                   </Badge>
                 </div>
@@ -556,7 +562,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       "inline-flex h-7 items-center gap-1.5 rounded-[calc(var(--ui-radius-btn)-2px)] px-2.5 text-xs font-medium transition-colors",
                       settings.theme_mode === "dark"
                         ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     <Moon className="size-3.5" strokeWidth={1.75} />
@@ -569,7 +575,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       "inline-flex h-7 items-center gap-1.5 rounded-[calc(var(--ui-radius-btn)-2px)] px-2.5 text-xs font-medium transition-colors",
                       settings.theme_mode === "light"
                         ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     <Sun className="size-3.5" strokeWidth={1.75} />
@@ -594,7 +600,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           "flex flex-col gap-2 rounded-[var(--ui-radius-btn)] border p-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           active
                             ? "border-accent bg-muted ring-1 ring-accent"
-                            : "border-border bg-card hover:bg-muted/60"
+                            : "border-border bg-card hover:bg-muted/60",
                         )}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -612,12 +618,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               style={{ backgroundColor: sw.accent, borderColor: sw.border }}
                             />
                           </div>
-                          {active && (
-                            <Check className="size-4 text-accent" strokeWidth={2} />
-                          )}
+                          {active && <Check className="size-4 text-accent" strokeWidth={2} />}
                         </div>
                         <div>
-                          <div className="text-xs font-semibold text-foreground">{preset.label}</div>
+                          <div className="text-xs font-semibold text-foreground">
+                            {preset.label}
+                          </div>
                           <div className="text-[11px] text-muted-foreground leading-snug">
                             {preset.description}
                           </div>
@@ -695,8 +701,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {loadingLogs
                         ? "Loading logs..."
                         : recentLogs.length > 0
-                        ? recentLogs.join("\n")
-                        : "No log entries yet."}
+                          ? recentLogs.join("\n")
+                          : "No log entries yet."}
                     </pre>
                   </div>
                 )}

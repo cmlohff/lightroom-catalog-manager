@@ -1,19 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import { TopBar } from "./components/TopBar";
-import { CatalogGrid } from "./components/CatalogGrid";
-import { SnapshotModal } from "./components/SnapshotModal";
-import { RestoreModal } from "./components/RestoreModal";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackupsDrawer } from "./components/BackupsDrawer";
-import { SettingsModal } from "./components/SettingsModal";
-import { CheckoutModal } from "./components/CheckoutModal";
+import { CatalogGrid } from "./components/CatalogGrid";
 import { CheckinModal } from "./components/CheckinModal";
-import { PullCheckinModal } from "./components/PullCheckinModal";
+import { CheckoutModal } from "./components/CheckoutModal";
 import { ForceReleaseModal } from "./components/ForceReleaseModal";
 import { PresetsSyncModal } from "./components/PresetsSyncModal";
-import { AppSettings, CatalogInfo, EnvironmentStatus, PresetsDiffSummary, ThemeMode, ThemePreset } from "./types";
-import { api } from "./services/ipc";
+import { PullCheckinModal } from "./components/PullCheckinModal";
+import { RestoreModal } from "./components/RestoreModal";
+import { SettingsModal } from "./components/SettingsModal";
+import { SnapshotModal } from "./components/SnapshotModal";
+import { TopBar } from "./components/TopBar";
+import { Toaster, toast } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
-import { Toaster } from "./components/ui/sonner";
+import { formatIpcError } from "./lib/errors";
 import {
   applyDocumentTheme,
   cacheTheme,
@@ -21,6 +20,15 @@ import {
   normalizeThemePreset,
   readCachedTheme,
 } from "./lib/theme";
+import { api } from "./services/ipc";
+import type {
+  AppSettings,
+  CatalogInfo,
+  EnvironmentStatus,
+  PresetsDiffSummary,
+  ThemeMode,
+  ThemePreset,
+} from "./types";
 
 export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -48,12 +56,7 @@ export function App() {
   const presetsCheckInFlightRef = useRef(false);
   const prevNasReachableRef = useRef<boolean | null>(null);
 
-  // Load initial settings and environment
-  useEffect(() => {
-    initApp();
-  }, []);
-
-  const applyAndSyncTheme = (preset: ThemePreset, mode: ThemeMode) => {
+  const applyAndSyncTheme = useCallback((preset: ThemePreset, mode: ThemeMode) => {
     setThemePreset(preset);
     setThemeMode(mode);
     applyDocumentTheme(preset, mode);
@@ -61,15 +64,73 @@ export function App() {
     api.applyWindowTheme(preset, mode).catch((err) => {
       console.warn("Native window theme sync failed:", err);
     });
-  };
+  }, []);
 
-  const initApp = async () => {
+  const refreshPresetsStatus = useCallback(async () => {
+    if (presetsCheckInFlightRef.current) return;
+    presetsCheckInFlightRef.current = true;
+    try {
+      const diff = await api.getPresetsSyncStatus();
+      setPresetsStatus(diff);
+    } catch (err) {
+      console.error("Presets sync status error:", err);
+    } finally {
+      presetsCheckInFlightRef.current = false;
+    }
+  }, []);
+
+  const checkEnvironment = useCallback(
+    async (nasPath?: string) => {
+      if (envCheckInFlightRef.current) return;
+      envCheckInFlightRef.current = true;
+      try {
+        const status = await api.checkEnvironment(nasPath);
+        const wasReachable = prevNasReachableRef.current;
+        prevNasReachableRef.current = status.nas_reachable;
+        setEnv(status);
+        // Refresh presets status automatically when NAS transitions from offline -> online
+        if (wasReachable === false && status.nas_reachable) {
+          void refreshPresetsStatus();
+        }
+      } catch (err) {
+        console.error("Environment check error:", err);
+      } finally {
+        envCheckInFlightRef.current = false;
+      }
+    },
+    [refreshPresetsStatus],
+  );
+
+  const scanCatalogs = useCallback(async (root?: string) => {
+    setScanning(true);
+    try {
+      const list = await api.scanCatalogs(root);
+      setCatalogs(list);
+    } catch (err) {
+      console.error("Catalog scan error:", err);
+    } finally {
+      setScanning(false);
+    }
+  }, []);
+
+  const handleRefresh = useCallback(
+    async (overrideSettings?: AppSettings) => {
+      const activeSettings = overrideSettings ?? settings;
+      if (activeSettings) {
+        await checkEnvironment(activeSettings.nas_target_path);
+        await Promise.all([scanCatalogs(activeSettings.scan_root), refreshPresetsStatus()]);
+      }
+    },
+    [settings, checkEnvironment, scanCatalogs, refreshPresetsStatus],
+  );
+
+  const initApp = useCallback(async () => {
     try {
       const appSettings = await api.getSettings();
       setSettings(appSettings);
       const effectivePreset = normalizeThemePreset(appSettings.theme_preset);
       const effectiveMode = normalizeThemeMode(
-        appSettings.theme_mode ?? (appSettings.dark_mode ? "dark" : "light")
+        appSettings.theme_mode ?? (appSettings.dark_mode ? "dark" : "light"),
       );
       applyAndSyncTheme(effectivePreset, effectiveMode);
 
@@ -78,7 +139,12 @@ export function App() {
     } catch (err) {
       console.error("Initialization error:", err);
     }
-  };
+  }, [applyAndSyncTheme, checkEnvironment, scanCatalogs, refreshPresetsStatus]);
+
+  // Load initial settings and environment
+  useEffect(() => {
+    void initApp();
+  }, [initApp]);
 
   // Keyboard shortcuts (Esc to close drawers/modals unless an operation is running, Ctrl+R / F5 to refresh)
   useEffect(() => {
@@ -104,7 +170,7 @@ export function App() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [settings, operationRunning]);
+  }, [handleRefresh, operationRunning]);
 
   // Window size and maximize persistence across restarts
   useEffect(() => {
@@ -126,7 +192,7 @@ export function App() {
       } catch {}
     });
 
-    let resizeTimer: any;
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const handleResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(async () => {
@@ -138,13 +204,13 @@ export function App() {
           if (!isMax) {
             localStorage.setItem(
               "lcm_window_size",
-              JSON.stringify({ width: window.innerWidth, height: window.innerHeight })
+              JSON.stringify({ width: window.innerWidth, height: window.innerHeight }),
             );
           }
         } catch {
           localStorage.setItem(
             "lcm_window_size",
-            JSON.stringify({ width: window.innerWidth, height: window.innerHeight })
+            JSON.stringify({ width: window.innerWidth, height: window.innerHeight }),
           );
         }
       }, 300);
@@ -180,59 +246,7 @@ export function App() {
         clearTimeout(timerId);
       }
     };
-  }, [settings]);
-
-  const refreshPresetsStatus = async () => {
-    if (presetsCheckInFlightRef.current) return;
-    presetsCheckInFlightRef.current = true;
-    try {
-      const diff = await api.getPresetsSyncStatus();
-      setPresetsStatus(diff);
-    } catch (err) {
-      console.error("Presets sync status error:", err);
-    } finally {
-      presetsCheckInFlightRef.current = false;
-    }
-  };
-
-  const checkEnvironment = async (nasPath?: string) => {
-    if (envCheckInFlightRef.current) return;
-    envCheckInFlightRef.current = true;
-    try {
-      const status = await api.checkEnvironment(nasPath);
-      const wasReachable = prevNasReachableRef.current;
-      prevNasReachableRef.current = status.nas_reachable;
-      setEnv(status);
-      // Refresh presets status automatically when NAS transitions from offline -> online
-      if (wasReachable === false && status.nas_reachable) {
-        void refreshPresetsStatus();
-      }
-    } catch (err) {
-      console.error("Environment check error:", err);
-    } finally {
-      envCheckInFlightRef.current = false;
-    }
-  };
-
-  const scanCatalogs = async (root?: string) => {
-    setScanning(true);
-    try {
-      const list = await api.scanCatalogs(root);
-      setCatalogs(list);
-    } catch (err) {
-      console.error("Catalog scan error:", err);
-    } finally {
-      setScanning(false);
-    }
-  };
-
-  const handleRefresh = async (overrideSettings?: AppSettings) => {
-    const activeSettings = overrideSettings ?? settings;
-    if (activeSettings) {
-      await checkEnvironment(activeSettings.nas_target_path);
-      await Promise.all([scanCatalogs(activeSettings.scan_root), refreshPresetsStatus()]);
-    }
-  };
+  }, [settings, checkEnvironment]);
 
   const handleToggleTheme = () => {
     const nextMode: ThemeMode = themeMode === "dark" ? "light" : "dark";
@@ -245,7 +259,10 @@ export function App() {
         dark_mode: nextMode === "dark",
       };
       setSettings(updated);
-      api.updateSettings(updated);
+      api.updateSettings(updated).catch((err: unknown) => {
+        console.error("Failed to persist theme setting:", err);
+        toast.error(formatIpcError(err, "Failed to save theme preference"));
+      });
     }
   };
 
@@ -260,184 +277,184 @@ export function App() {
   return (
     <TooltipProvider>
       <div className="flex min-h-screen flex-col bg-background text-foreground transition-colors">
-      <TopBar
-        env={env}
-        scanRoot={settings?.scan_root ?? ""}
-        scanning={scanning}
-        presetsStatus={presetsStatus}
-        onOpenPresets={() => setIsPresetsOpen(true)}
-        onRefresh={handleRefresh}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        darkMode={darkMode}
-        onToggleTheme={handleToggleTheme}
-      />
-
-      <main className="flex-1 px-6 py-6 md:px-8 md:py-8 w-full max-w-[2560px] mx-auto">
-        <CatalogGrid
-          catalogs={catalogs}
-          scanning={scanning}
-          lightroomRunning={env?.lightroom_running || false}
-          nasReachable={env?.nas_reachable || false}
+        <TopBar
+          env={env}
           scanRoot={settings?.scan_root ?? ""}
-          nasTargetPath={settings?.nas_target_path ?? ""}
-          onSnapshot={(cat) => setSnapshotCatalog(cat)}
-          onRestore={(cat) => {
-            setRestoreInitialBackupPath(null);
-            setRestoreCatalog(cat);
-          }}
-          onViewBackups={(cat) => setBackupsCatalog(cat)}
-          onCheckout={(cat) => setCheckoutCatalog(cat)}
-          onCheckin={(cat) => setCheckinCatalog(cat)}
-          onPullCheckin={(cat) => setPullCheckinCatalog(cat)}
-          onForceRelease={(cat) => setForceReleaseCatalog(cat)}
+          scanning={scanning}
+          presetsStatus={presetsStatus}
+          onOpenPresets={() => setIsPresetsOpen(true)}
+          onRefresh={handleRefresh}
           onOpenSettings={() => setIsSettingsOpen(true)}
+          darkMode={darkMode}
+          onToggleTheme={handleToggleTheme}
         />
-      </main>
 
-      {/* Snapshot Modal */}
-      {snapshotCatalog && (
-        <SnapshotModal
-          catalog={snapshotCatalog}
-          nasReachable={env?.nas_reachable || false}
-          nasPath={settings?.nas_target_path ?? ""}
-          localFreeSpaceBytes={env?.local_free_space_bytes}
-          onRunningChange={setOperationRunning}
-          onClose={() => {
-            if (!operationRunning) setSnapshotCatalog(null);
-          }}
-          onSuccess={() => {
-            handleRefresh();
-          }}
-        />
-      )}
-
-      {/* Restore Modal */}
-      {restoreCatalog && (
-        <RestoreModal
-          catalog={restoreCatalog}
-          initialBackupPath={restoreInitialBackupPath}
-          onRunningChange={setOperationRunning}
-          onClose={() => {
-            if (!operationRunning) {
-              setRestoreCatalog(null);
+        <main className="flex-1 px-6 py-6 md:px-8 md:py-8 w-full max-w-[2560px] mx-auto">
+          <CatalogGrid
+            catalogs={catalogs}
+            scanning={scanning}
+            lightroomRunning={env?.lightroom_running || false}
+            nasReachable={env?.nas_reachable || false}
+            scanRoot={settings?.scan_root ?? ""}
+            nasTargetPath={settings?.nas_target_path ?? ""}
+            onSnapshot={(cat) => setSnapshotCatalog(cat)}
+            onRestore={(cat) => {
               setRestoreInitialBackupPath(null);
-            }
-          }}
-          onSuccess={() => {
-            handleRefresh();
-          }}
-        />
-      )}
+              setRestoreCatalog(cat);
+            }}
+            onViewBackups={(cat) => setBackupsCatalog(cat)}
+            onCheckout={(cat) => setCheckoutCatalog(cat)}
+            onCheckin={(cat) => setCheckinCatalog(cat)}
+            onPullCheckin={(cat) => setPullCheckinCatalog(cat)}
+            onForceRelease={(cat) => setForceReleaseCatalog(cat)}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+          />
+        </main>
 
-      {/* Backups Drawer */}
-      {backupsCatalog && (
-        <BackupsDrawer
-          catalog={backupsCatalog}
-          retentionLimit={settings?.retention_count || 3}
-          nasReachable={env?.nas_reachable || false}
-          onRunningChange={setOperationRunning}
-          onClose={() => {
-            if (!operationRunning) setBackupsCatalog(null);
-          }}
-          onRestoreFromBackup={(backupPath) => {
-            setRestoreInitialBackupPath(backupPath);
-            setRestoreCatalog(backupsCatalog);
-          }}
-          onDataChanged={() => {
-            handleRefresh();
-          }}
-        />
-      )}
+        {/* Snapshot Modal */}
+        {snapshotCatalog && (
+          <SnapshotModal
+            catalog={snapshotCatalog}
+            nasReachable={env?.nas_reachable || false}
+            nasPath={settings?.nas_target_path ?? ""}
+            localFreeSpaceBytes={env?.local_free_space_bytes}
+            onRunningChange={setOperationRunning}
+            onClose={() => {
+              if (!operationRunning) setSnapshotCatalog(null);
+            }}
+            onSuccess={() => {
+              handleRefresh();
+            }}
+          />
+        )}
 
-      {/* Settings Modal */}
-      {isSettingsOpen && settings && (
-        <SettingsModal
-          settings={settings}
-          onPreviewTheme={(preset, mode) => applyAndSyncTheme(preset, mode)}
-          onClose={() => {
-            // Revert live theme preview if the user closed without saving
-            applyAndSyncTheme(
-              normalizeThemePreset(settings.theme_preset),
-              normalizeThemeMode(settings.theme_mode)
-            );
-            setIsSettingsOpen(false);
-          }}
-          onSave={handleSettingsSaved}
-        />
-      )}
+        {/* Restore Modal */}
+        {restoreCatalog && (
+          <RestoreModal
+            catalog={restoreCatalog}
+            initialBackupPath={restoreInitialBackupPath}
+            onRunningChange={setOperationRunning}
+            onClose={() => {
+              if (!operationRunning) {
+                setRestoreCatalog(null);
+                setRestoreInitialBackupPath(null);
+              }
+            }}
+            onSuccess={() => {
+              handleRefresh();
+            }}
+          />
+        )}
 
-      {/* Checkout Modal */}
-      {checkoutCatalog && (
-        <CheckoutModal
-          catalog={checkoutCatalog}
-          presetsStatus={presetsStatus}
-          photoshopRunning={env?.photoshop_running || false}
-          onRunningChange={setOperationRunning}
-          onClose={() => {
-            if (!operationRunning) setCheckoutCatalog(null);
-          }}
-          onSuccess={() => {
-            handleRefresh();
-          }}
-        />
-      )}
+        {/* Backups Drawer */}
+        {backupsCatalog && (
+          <BackupsDrawer
+            catalog={backupsCatalog}
+            retentionLimit={settings?.retention_count || 3}
+            nasReachable={env?.nas_reachable || false}
+            onRunningChange={setOperationRunning}
+            onClose={() => {
+              if (!operationRunning) setBackupsCatalog(null);
+            }}
+            onRestoreFromBackup={(backupPath) => {
+              setRestoreInitialBackupPath(backupPath);
+              setRestoreCatalog(backupsCatalog);
+            }}
+            onDataChanged={() => {
+              handleRefresh();
+            }}
+          />
+        )}
 
-      {/* Checkin Modal */}
-      {checkinCatalog && (
-        <CheckinModal
-          catalog={checkinCatalog}
-          presetsStatus={presetsStatus}
-          onRunningChange={setOperationRunning}
-          onClose={() => {
-            if (!operationRunning) setCheckinCatalog(null);
-          }}
-          onSuccess={() => {
-            handleRefresh();
-          }}
-        />
-      )}
+        {/* Settings Modal */}
+        {isSettingsOpen && settings && (
+          <SettingsModal
+            settings={settings}
+            onPreviewTheme={(preset, mode) => applyAndSyncTheme(preset, mode)}
+            onClose={() => {
+              // Revert live theme preview if the user closed without saving
+              applyAndSyncTheme(
+                normalizeThemePreset(settings.theme_preset),
+                normalizeThemeMode(settings.theme_mode),
+              );
+              setIsSettingsOpen(false);
+            }}
+            onSave={handleSettingsSaved}
+          />
+        )}
 
-      {/* Global Presets Sync Modal */}
-      {isPresetsOpen && (
-        <PresetsSyncModal
-          status={presetsStatus}
-          lightroomRunning={env?.lightroom_running || false}
-          photoshopRunning={env?.photoshop_running || false}
-          nasReachable={env?.nas_reachable || false}
-          onRunningChange={setOperationRunning}
-          onStatusChanged={() => {
-            refreshPresetsStatus();
-          }}
-          onClose={() => {
-            if (!operationRunning) setIsPresetsOpen(false);
-          }}
-        />
-      )}
+        {/* Checkout Modal */}
+        {checkoutCatalog && (
+          <CheckoutModal
+            catalog={checkoutCatalog}
+            presetsStatus={presetsStatus}
+            photoshopRunning={env?.photoshop_running || false}
+            onRunningChange={setOperationRunning}
+            onClose={() => {
+              if (!operationRunning) setCheckoutCatalog(null);
+            }}
+            onSuccess={() => {
+              handleRefresh();
+            }}
+          />
+        )}
 
-      {/* Pull Check-In Modal */}
-      {pullCheckinCatalog && (
-        <PullCheckinModal
-          catalog={pullCheckinCatalog}
-          onRunningChange={setOperationRunning}
-          onClose={() => {
-            if (!operationRunning) setPullCheckinCatalog(null);
-          }}
-          onSuccess={() => {
-            handleRefresh();
-          }}
-        />
-      )}
+        {/* Checkin Modal */}
+        {checkinCatalog && (
+          <CheckinModal
+            catalog={checkinCatalog}
+            presetsStatus={presetsStatus}
+            onRunningChange={setOperationRunning}
+            onClose={() => {
+              if (!operationRunning) setCheckinCatalog(null);
+            }}
+            onSuccess={() => {
+              handleRefresh();
+            }}
+          />
+        )}
 
-      {/* Force Release Lease Modal */}
-      {forceReleaseCatalog && (
-        <ForceReleaseModal
-          catalog={forceReleaseCatalog}
-          onClose={() => setForceReleaseCatalog(null)}
-          onSuccess={() => {
-            handleRefresh();
-          }}
-        />
-      )}
+        {/* Global Presets Sync Modal */}
+        {isPresetsOpen && (
+          <PresetsSyncModal
+            status={presetsStatus}
+            lightroomRunning={env?.lightroom_running || false}
+            photoshopRunning={env?.photoshop_running || false}
+            nasReachable={env?.nas_reachable || false}
+            onRunningChange={setOperationRunning}
+            onStatusChanged={() => {
+              refreshPresetsStatus();
+            }}
+            onClose={() => {
+              if (!operationRunning) setIsPresetsOpen(false);
+            }}
+          />
+        )}
+
+        {/* Pull Check-In Modal */}
+        {pullCheckinCatalog && (
+          <PullCheckinModal
+            catalog={pullCheckinCatalog}
+            onRunningChange={setOperationRunning}
+            onClose={() => {
+              if (!operationRunning) setPullCheckinCatalog(null);
+            }}
+            onSuccess={() => {
+              handleRefresh();
+            }}
+          />
+        )}
+
+        {/* Force Release Lease Modal */}
+        {forceReleaseCatalog && (
+          <ForceReleaseModal
+            catalog={forceReleaseCatalog}
+            onClose={() => setForceReleaseCatalog(null)}
+            onSuccess={() => {
+              handleRefresh();
+            }}
+          />
+        )}
       </div>
       <Toaster theme={themeMode} position="bottom-right" />
     </TooltipProvider>

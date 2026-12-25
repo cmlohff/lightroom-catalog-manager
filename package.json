@@ -8,6 +8,9 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check src scripts",
+    "format": "biome format --write src scripts",
+    "verify": "node scripts/verify.mjs",
     "build:frontend": "tsc && vite build",
     "build": "npm run build:frontend && npx tauri build --no-bundle",
     "release": "node scripts/publish.mjs",
@@ -34,6 +37,7 @@
     "tailwind-merge": "^3.3.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@tailwindcss/vite": "^4.1.7",
     "@tauri-apps/cli": "^2.0.0",
     "@testing-library/jest-dom": "^6.6.3",

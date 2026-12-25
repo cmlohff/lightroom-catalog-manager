@@ -1,14 +1,15 @@
-import React, { useMemo, useState } from "react";
-import { Search, FolderOpen, Settings, Loader2 } from "lucide-react";
-import { CatalogInfo } from "../types";
-import { CatalogCard } from "./CatalogCard";
+import { FolderOpen, Loader2, Search, Settings } from "lucide-react";
+import type React from "react";
+import { useMemo, useState } from "react";
+import { cn } from "@/lib/utils";
+import type { CatalogInfo } from "../types";
 import { splitBytesForKpi } from "../utils/format";
-import { KpiCard } from "./ui/kpi-card";
-import { Input } from "./ui/input";
+import { CatalogCard } from "./CatalogCard";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
-import { Badge } from "./ui/badge";
-import { cn } from "@/lib/utils";
+import { Input } from "./ui/input";
+import { KpiCard } from "./ui/kpi-card";
 
 interface CatalogGridProps {
   catalogs: CatalogInfo[];
@@ -95,7 +96,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
 
   const totalDbBytes = catalogs.reduce(
     (acc, c) => acc + c.lrcat_size_bytes + c.lrcat_data_size_bytes,
-    0
+    0,
   );
   const totalPreviewSaved = catalogs.reduce((acc, c) => acc + c.preview_size_bytes, 0);
 
@@ -166,7 +167,10 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter catalogs">
+          <fieldset
+            className="flex flex-wrap items-center gap-1.5 border-0 p-0 m-0"
+            aria-label="Filter catalogs"
+          >
             {filterOptions.map((opt) => {
               const active = statusFilter === opt.key;
               return (
@@ -178,14 +182,16 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
                     "inline-flex h-8 items-center gap-1.5 rounded-[var(--ui-radius-btn)] border px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                      : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
                   )}
                 >
                   <span>{opt.label}</span>
                   <span
                     className={cn(
                       "rounded-full px-1.5 py-0 font-mono text-[10px] tabular-nums",
-                      active ? "bg-primary-foreground/15 text-primary-foreground" : "bg-muted text-muted-foreground"
+                      active
+                        ? "bg-primary-foreground/15 text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
                     )}
                   >
                     {opt.count}
@@ -193,13 +199,16 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         </div>
 
         <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
           <span>
-            Showing <strong className="font-mono font-medium text-foreground">{filteredCatalogs.length}</strong> of{" "}
-            <span className="font-mono">{catalogs.length}</span>
+            Showing{" "}
+            <strong className="font-mono font-medium text-foreground">
+              {filteredCatalogs.length}
+            </strong>{" "}
+            of <span className="font-mono">{catalogs.length}</span>
           </span>
           {isFiltering && (
             <Button
@@ -255,8 +264,8 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
                 {isFiltering
                   ? "No Matching Catalogs"
                   : hasScanRoot
-                  ? "No Lightroom Catalogs Found"
-                  : "Welcome to Lightroom Catalog Manager"}
+                    ? "No Lightroom Catalogs Found"
+                    : "Welcome to Lightroom Catalog Manager"}
               </h3>
               <p className="mx-auto max-w-md text-sm text-muted-foreground">
                 {isFiltering ? (

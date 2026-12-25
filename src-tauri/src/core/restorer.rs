@@ -447,7 +447,7 @@ where
         catalog_name: target_catalog_name.to_string(),
         restored_files: restored_paths,
         quarantined_files: quarantined_paths,
-        integrity_verified: lrcat_verified && (!extracted_files.iter().any(|f| f.extension().map_or(false, |e| e.eq_ignore_ascii_case("lrcat-data"))) || data_store_verified),
+        integrity_verified: lrcat_verified && (!extracted_files.iter().any(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("lrcat-data"))) || data_store_verified),
         lrcat_verified,
         data_store_verified,
         data_file_count,

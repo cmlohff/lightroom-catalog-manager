@@ -70,7 +70,7 @@ pub fn evaluate_directory_retention(
     }
 
     // Sort descending by date (newest first)
-    backups.sort_by(|a, b| b.0.cmp(&a.0));
+    backups.sort_by_key(|a| std::cmp::Reverse(a.0));
 
     let total_backups = backups.len();
     let mut expired_candidates = Vec::new();

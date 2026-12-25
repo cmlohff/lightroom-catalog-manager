@@ -1,17 +1,22 @@
-import React, { useEffect, useRef, useState } from "react";
 import {
-  RotateCcw,
+  AlertTriangle,
   Ban,
   CheckCircle2,
-  ShieldCheck,
-  AlertTriangle,
   HardDrive,
-  Server,
   Loader2,
+  RotateCcw,
+  Server,
+  ShieldCheck,
 } from "lucide-react";
-import { BackupFileMeta, CatalogInfo, ProgressEvent, RestoreReport } from "../types";
+import type React from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
+import type { BackupFileMeta, CatalogInfo, ProgressEvent, RestoreReport } from "../types";
 import { formatBytes } from "../utils/format";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
@@ -20,9 +25,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
 import { Label } from "./ui/label";
 import { Progress } from "./ui/progress";
 
@@ -52,13 +54,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const operationIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (catalog) {
-      loadBackups();
-    }
-  }, [catalog, initialBackupPath]);
-
-  const loadBackups = async () => {
+  const loadBackups = useCallback(async () => {
     if (!catalog) return;
     setLoadingBackups(true);
     try {
@@ -71,12 +67,18 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
       } else {
         setSelectedBackup("");
       }
-    } catch (err: any) {
-      setError(err?.toString() || "Failed to load backups");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to load backups"));
     } finally {
       setLoadingBackups(false);
     }
-  };
+  }, [catalog, initialBackupPath]);
+
+  useEffect(() => {
+    if (catalog) {
+      void loadBackups();
+    }
+  }, [catalog, loadBackups]);
 
   if (!catalog) return null;
 
@@ -102,12 +104,12 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
         },
         (ev) => {
           setProgress(ev);
-        }
+        },
       );
       setReport(result);
       onSuccess();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Restoration failed";
+    } catch (err: unknown) {
+      const msg = formatIpcError(err, "Restoration failed");
       if (msg === "OPERATION_CANCELLED") {
         setCancelled(true);
       } else {
@@ -212,7 +214,10 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
                             {b.is_nas ? (
-                              <Server className="size-4 shrink-0 text-info-foreground" strokeWidth={1.75} />
+                              <Server
+                                className="size-4 shrink-0 text-info-foreground"
+                                strokeWidth={1.75}
+                              />
                             ) : (
                               <HardDrive
                                 className="size-4 shrink-0 text-positive-foreground"
@@ -233,7 +238,10 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
                             <span className="font-mono font-medium text-foreground">
                               {formatBytes(b.size_bytes)}
                             </span>
-                            <Badge variant={b.is_nas ? "info" : "secondary"} className="px-1.5 py-0 text-[10px]">
+                            <Badge
+                              variant={b.is_nas ? "info" : "secondary"}
+                              className="px-1.5 py-0 text-[10px]"
+                            >
                               {b.is_nas ? "NAS" : "Local"}
                             </Badge>
                           </div>
@@ -383,19 +391,15 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
               {progress?.phase === "Promoting"
                 ? "Finalizing..."
                 : cancelling
-                ? "Cancelling..."
-                : "Cancel"}
+                  ? "Cancelling..."
+                  : "Cancel"}
             </Button>
           ) : (
             <>
               <Button variant="outline" className="h-9" onClick={onClose}>
                 Cancel
               </Button>
-              <Button
-                className="h-9"
-                onClick={handleStartRestore}
-                disabled={!selectedBackup}
-              >
+              <Button className="h-9" onClick={handleStartRestore} disabled={!selectedBackup}>
                 <RotateCcw className="size-4" strokeWidth={1.75} />
                 Restore Selected Backup
               </Button>

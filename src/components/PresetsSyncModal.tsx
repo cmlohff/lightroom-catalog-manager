@@ -1,4 +1,3 @@
-import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -14,15 +13,22 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import {
+import type React from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { formatIpcError } from "../lib/errors";
+import { api } from "../services/ipc";
+import type {
   BackupEntry,
   PresetsDiffSummary,
   PresetsPullReport,
   PresetsPushReport,
   ProgressEvent,
 } from "../types";
-import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -31,14 +37,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
 import { Label } from "./ui/label";
 import { Progress } from "./ui/progress";
 import { toast } from "./ui/sonner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 interface PresetsSyncModalProps {
   status: PresetsDiffSummary | null;
@@ -102,24 +104,24 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
   const editingAppRunning = blockedApps.length > 0;
   const blockedAppLabel = blockedApps.join(" and ");
 
-  const loadRollbacks = async () => {
+  const loadRollbacks = useCallback(async () => {
     setLoadingRollbacks(true);
     setError(null);
     try {
       const list = await api.listPresetsRollbacks();
       setRollbacks(list);
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err?.message || "Failed to load local rollbacks");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to load local rollbacks"));
     } finally {
       setLoadingRollbacks(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (activeTab === "rollbacks") {
-      loadRollbacks();
+      void loadRollbacks();
     }
-  }, [activeTab]);
+  }, [activeTab, loadRollbacks]);
 
   const clearFeedback = () => {
     setError(null);
@@ -143,8 +145,8 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
       setPushReport(res);
       toast.success(`Pushed ${res.file_count} preset file(s) to NAS`);
       onStatusChanged();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Presets push failed";
+    } catch (err: unknown) {
+      const msg = formatIpcError(err, "Presets push failed");
       if (msg === "OPERATION_CANCELLED") {
         setCancelled(true);
       } else {
@@ -173,8 +175,8 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
       setPullReport(res);
       toast.success(`Applied ${res.applied_count} preset update(s)`);
       onStatusChanged();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Presets pull failed";
+    } catch (err: unknown) {
+      const msg = formatIpcError(err, "Presets pull failed");
       if (msg === "OPERATION_CANCELLED") {
         setCancelled(true);
       } else {
@@ -209,8 +211,8 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
       setConfirmRestorePath(null);
       toast.success("Presets rollback restored");
       onStatusChanged();
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err?.message || "Rollback restore failed");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Rollback restore failed"));
     } finally {
       setRunning(false);
       onRunningChange?.(false);
@@ -268,8 +270,8 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
     progress && progress.total_bytes > 0
       ? Math.min(100, Math.round((progress.bytes_processed / progress.total_bytes) * 100))
       : progress?.phase === "Complete"
-      ? 100
-      : null;
+        ? 100
+        : null;
 
   return (
     <Dialog
@@ -440,7 +442,10 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
                             </Badge>
                           )}
                           {delLocalCount > 0 && (
-                            <Badge variant="secondary" className="border border-border px-1.5 py-0 text-[10px]">
+                            <Badge
+                              variant="secondary"
+                              className="border border-border px-1.5 py-0 text-[10px]"
+                            >
                               -{delLocalCount} local
                             </Badge>
                           )}
@@ -460,12 +465,36 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
                   {showDiffDetails && totalDiffCount > 0 && (
                     <div className="ui-scroll max-h-48 space-y-2.5 overflow-y-auto border-t border-border/70 px-3.5 py-3">
                       {[
-                        { title: "New on NAS", items: status.new_on_nas, tone: "text-info-foreground" },
-                        { title: "Modified on NAS", items: status.modified_on_nas, tone: "text-info-foreground" },
-                        { title: "Deleted on NAS", items: status.deleted_on_nas, tone: "text-warning-foreground" },
-                        { title: "New Locally", items: status.new_locally, tone: "text-warning-foreground" },
-                        { title: "Modified Locally", items: status.modified_locally, tone: "text-warning-foreground" },
-                        { title: "Deleted Locally", items: status.deleted_locally, tone: "text-muted-foreground" },
+                        {
+                          title: "New on NAS",
+                          items: status.new_on_nas,
+                          tone: "text-info-foreground",
+                        },
+                        {
+                          title: "Modified on NAS",
+                          items: status.modified_on_nas,
+                          tone: "text-info-foreground",
+                        },
+                        {
+                          title: "Deleted on NAS",
+                          items: status.deleted_on_nas,
+                          tone: "text-warning-foreground",
+                        },
+                        {
+                          title: "New Locally",
+                          items: status.new_locally,
+                          tone: "text-warning-foreground",
+                        },
+                        {
+                          title: "Modified Locally",
+                          items: status.modified_locally,
+                          tone: "text-warning-foreground",
+                        },
+                        {
+                          title: "Deleted Locally",
+                          items: status.deleted_locally,
+                          tone: "text-muted-foreground",
+                        },
                         {
                           title: "Conflicts (Modified on Both Sides)",
                           items: status.conflicts,
@@ -727,8 +756,8 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
               {progress?.phase === "Applying"
                 ? "Finalizing..."
                 : cancelling
-                ? "Cancelling..."
-                : "Cancel"}
+                  ? "Cancelling..."
+                  : "Cancel"}
             </Button>
           ) : (
             <Button
@@ -754,12 +783,7 @@ export const PresetsSyncModal: React.FC<PresetsSyncModalProps> = ({
                 <CloudDownload className="size-4" strokeWidth={1.75} />
                 Pull &amp; Merge from NAS
               </Button>
-              <Button
-                type="button"
-                className="h-9"
-                disabled={!canPush}
-                onClick={handlePush}
-              >
+              <Button type="button" className="h-9" disabled={!canPush} onClick={handlePush}>
                 <CloudUpload className="size-4" strokeWidth={1.75} />
                 Push Local to NAS
               </Button>

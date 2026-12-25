@@ -333,7 +333,7 @@ pub fn scan_catalogs_in_root(
                             if matches_catalog_backup_filename(fname, &catalog_stem) {
                                 nas_backup_count += 1;
                                 if let Some(dt) = parse_backup_timestamp(fname) {
-                                    if latest_dt.map_or(true, |cur| dt > cur) {
+                                    if latest_dt.is_none_or(|cur| dt > cur) {
                                         latest_dt = Some(dt);
                                     }
                                 }

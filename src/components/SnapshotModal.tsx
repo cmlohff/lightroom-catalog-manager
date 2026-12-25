@@ -1,25 +1,30 @@
-import React, { useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  AlertTriangle,
   Archive,
   Ban,
-  CheckCircle2,
-  AlertTriangle,
-  Copy,
   Check,
+  CheckCircle2,
+  Copy,
+  FolderOpen,
   HelpCircle,
   Layers,
-  FolderOpen,
   Loader2,
 } from "lucide-react";
-import {
+import type React from "react";
+import { useRef, useState } from "react";
+import { formatIpcError } from "../lib/errors";
+import { api } from "../services/ipc";
+import type {
   CatalogInfo,
   ProgressEvent,
   SmartPreviewsBundleReport,
   SnapshotReport,
 } from "../types";
-import { api } from "../services/ipc";
 import { formatBytes } from "../utils/format";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -28,14 +33,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
-import { Label } from "./ui/label";
 import { Input } from "./ui/input";
+import { Label } from "./ui/label";
 import { Progress } from "./ui/progress";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { toast } from "./ui/sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 interface SnapshotModalProps {
   catalog: CatalogInfo | null;
@@ -88,8 +90,8 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
       if (typeof selected === "string" && selected.trim().length > 0) {
         setCustomPath(selected);
       }
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err?.message || "Failed to open folder picker");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to open folder picker"));
     }
   };
 
@@ -123,7 +125,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
           },
           (ev) => {
             setProgress(ev);
-          }
+          },
         );
         setReport({
           ...travelResult.snapshot,
@@ -141,13 +143,13 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
           },
           (ev) => {
             setProgress(ev);
-          }
+          },
         );
         setReport(result);
       }
       onSuccess();
-    } catch (err: any) {
-      const msg = typeof err === "string" ? err : err?.message || "Snapshot failed";
+    } catch (err: unknown) {
+      const msg = formatIpcError(err, "Snapshot failed");
       if (msg === "OPERATION_CANCELLED") {
         setCancelled(true);
       } else {
@@ -243,7 +245,9 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                 localFreeSpaceBytes < 20 * 1024 * 1024 * 1024 && (
                   <Alert variant="warning">
                     <AlertTriangle className="size-4" strokeWidth={1.75} />
-                    <AlertTitle className="text-xs font-semibold">Low Disk Space Warning</AlertTitle>
+                    <AlertTitle className="text-xs font-semibold">
+                      Low Disk Space Warning
+                    </AlertTitle>
                     <AlertDescription className="text-xs tabular-nums">
                       Local drive has only{" "}
                       <strong className="font-mono">{formatBytes(localFreeSpaceBytes)}</strong> free
@@ -348,8 +352,9 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                           </span>
                         </Label>
                         <p className="text-[11px] opacity-90">
-                          Packages <code className="font-mono">Smart Previews.lrdata</code> separately
-                          (Zstd level 1) for laptop checkouts without bloating catalog snapshots.
+                          Packages <code className="font-mono">Smart Previews.lrdata</code>{" "}
+                          separately (Zstd level 1) for laptop checkouts without bloating catalog
+                          snapshots.
                         </p>
                       </div>
                     </div>
@@ -466,9 +471,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                       >
                         <CheckCircle2
                           className={`size-3.5 shrink-0 ${
-                            currentPhaseIdx >= step.idx
-                              ? "text-positive-foreground"
-                              : "opacity-40"
+                            currentPhaseIdx >= step.idx ? "text-positive-foreground" : "opacity-40"
                           }`}
                           strokeWidth={1.75}
                         />
@@ -515,10 +518,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">BLAKE3 Checksum</span>
                   <div className="flex items-center gap-1.5">
-                    <span
-                      className="font-mono text-foreground"
-                      title={report.blake3_hash}
-                    >
+                    <span className="font-mono text-foreground" title={report.blake3_hash}>
                       {report.blake3_hash.slice(0, 16)}...
                     </span>
                     <Tooltip>
@@ -530,7 +530,10 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
                           onClick={() => handleCopyHash(report.blake3_hash)}
                         >
                           {copiedHash ? (
-                            <Check className="size-3.5 text-positive-foreground" strokeWidth={1.75} />
+                            <Check
+                              className="size-3.5 text-positive-foreground"
+                              strokeWidth={1.75}
+                            />
                           ) : (
                             <Copy className="size-3.5" strokeWidth={1.75} />
                           )}

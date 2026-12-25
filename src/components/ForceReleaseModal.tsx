@@ -1,7 +1,11 @@
-import React, { useState } from "react";
 import { AlertTriangle, ShieldAlert, Unlock } from "lucide-react";
-import { CatalogInfo } from "../types";
+import type React from "react";
+import { useState } from "react";
+import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
+import type { CatalogInfo } from "../types";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
 import {
   Dialog,
   DialogContent,
@@ -10,8 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { toast } from "./ui/sonner";
@@ -50,8 +52,8 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
       toast.success(`Released lease for ${catalog.catalog_name}`);
       onSuccess();
       onClose();
-    } catch (err: any) {
-      setError(typeof err === "string" ? err : err.message || "Failed to release lease");
+    } catch (err: unknown) {
+      setError(formatIpcError(err, "Failed to release lease"));
     } finally {
       setReleasing(false);
     }
@@ -119,7 +121,10 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
 
           <div className="space-y-1.5">
             <Label htmlFor="forceReleaseConfirm" className="block text-xs text-muted-foreground">
-              Type <code className="font-mono font-semibold text-foreground">{catalog.catalog_name}</code>{" "}
+              Type{" "}
+              <code className="font-mono font-semibold text-foreground">
+                {catalog.catalog_name}
+              </code>{" "}
               to confirm:
             </Label>
             <Input

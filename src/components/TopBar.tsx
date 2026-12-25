@@ -1,16 +1,16 @@
-import React from "react";
-import pkg from "../../package.json";
 import {
   HardDrive,
+  Layers,
+  Moon,
   RefreshCw,
   Server,
   Settings,
-  Sun,
-  Moon,
-  Layers,
   ShieldCheck,
+  Sun,
 } from "lucide-react";
-import { EnvironmentStatus, PresetsDiffSummary } from "../types";
+import type React from "react";
+import pkg from "../../package.json";
+import type { EnvironmentStatus, PresetsDiffSummary } from "../types";
 import { formatBytes, getLocalDriveLabel } from "../utils/format";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -183,7 +183,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span className="size-1.5 rounded-full bg-current" />
                   <Server className="size-3.5" strokeWidth={1.75} />
                   <span>NAS: {env.nas_reachable ? "Connected" : "Offline"}</span>
-                  {env.nas_free_space_bytes !== undefined && env.nas_reachable && (
+                  {env.nas_free_space_bytes != null && env.nas_reachable && (
                     <span className="font-mono text-[10px] opacity-85">
                       {formatFreeSpace(env.nas_free_space_bytes)}
                     </span>
@@ -193,7 +193,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <TooltipContent side="bottom" sideOffset={6}>
                 {env.nas_resolved_path
                   ? `NAS backup target: ${env.nas_resolved_path}${
-                      env.nas_free_space_bytes !== undefined && env.nas_reachable
+                      env.nas_free_space_bytes != null && env.nas_reachable
                         ? ` (${formatFreeSpace(env.nas_free_space_bytes)} free)`
                         : ""
                     }`

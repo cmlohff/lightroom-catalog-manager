@@ -283,7 +283,7 @@ pub fn find_latest_nas_backup(
         }
     }
 
-    backups.sort_by(|a, b| b.0.cmp(&a.0));
+    backups.sort_by_key(|a| std::cmp::Reverse(a.0));
     Ok(backups.into_iter().next().map(|(dt, p, f)| (p, f, dt)))
 }
 
@@ -320,7 +320,7 @@ pub fn find_newer_nas_backups(
         }
     }
 
-    newer.sort_by(|a, b| b.0.cmp(&a.0));
+    newer.sort_by_key(|a| std::cmp::Reverse(a.0));
     Ok(newer.into_iter().map(|(_, f)| f).collect())
 }
 

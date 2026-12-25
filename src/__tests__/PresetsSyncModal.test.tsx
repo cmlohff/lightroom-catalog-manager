@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PresetsSyncModal } from "../components/PresetsSyncModal";
 import { api } from "../services/ipc";
-import { BackupEntry, PresetsDiffSummary } from "../types";
+import type { BackupEntry, PresetsDiffSummary } from "../types";
 
 vi.mock("../services/ipc", () => ({
   api: {
@@ -52,7 +52,7 @@ describe("PresetsSyncModal", () => {
         nasReachable={true}
         onStatusChanged={vi.fn()}
         onClose={vi.fn()}
-      />
+      />,
     );
 
     expect(screen.getByText(/Lightroom Classic is currently running/i)).toBeInTheDocument();
@@ -68,7 +68,7 @@ describe("PresetsSyncModal", () => {
         nasReachable={true}
         onStatusChanged={vi.fn()}
         onClose={vi.fn()}
-      />
+      />,
     );
 
     expect(screen.getByText(/Photoshop is currently running/i)).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe("PresetsSyncModal", () => {
         nasReachable={true}
         onStatusChanged={onStatusChanged}
         onClose={vi.fn()}
-      />
+      />,
     );
 
     const pullBtn = screen.getByRole("button", { name: /Pull & Merge from NAS/i });
@@ -117,10 +117,10 @@ describe("PresetsSyncModal", () => {
     });
 
     expect(
-      screen.getByText("CameraRaw/Settings/Shared (Conflict - Studio-Desktop).xmp")
+      screen.getByText("CameraRaw/Settings/Shared (Conflict - Studio-Desktop).xmp"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("CameraRaw/Settings/Portrait (Conflict - Studio-Desktop).xmp")
+      screen.getByText("CameraRaw/Settings/Portrait (Conflict - Studio-Desktop).xmp"),
     ).toBeInTheDocument();
     expect(onStatusChanged).toHaveBeenCalledTimes(1);
   });

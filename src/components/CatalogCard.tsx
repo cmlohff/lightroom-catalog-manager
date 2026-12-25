@@ -1,34 +1,27 @@
-import React from "react";
 import {
-  Archive,
-  Database,
-  EyeOff,
-  History,
-  Lock,
-  RotateCcw,
-  Sliders,
   AlertCircle,
-  HardDrive,
-  Server,
+  Archive,
   CloudDownload,
   CloudUpload,
+  Database,
   Download,
-  Unlock,
+  EyeOff,
+  HardDrive,
+  History,
   Laptop,
   Layers,
+  Lock,
+  RotateCcw,
+  Server,
+  Sliders,
+  Unlock,
 } from "lucide-react";
-import { CatalogInfo } from "../types";
+import type React from "react";
+import type { CatalogInfo } from "../types";
 import { formatBytes } from "../utils/format";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from "./ui/card";
 import { Separator } from "./ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -81,10 +74,10 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
   const borderTone = isCheckedOutHere
     ? "border-info-foreground/35"
     : isCheckedOutElsewhere
-    ? "border-warning-foreground/35"
-    : isCheckinPendingPull
-    ? "border-positive-foreground/35"
-    : "border-border";
+      ? "border-warning-foreground/35"
+      : isCheckinPendingPull
+        ? "border-positive-foreground/35"
+        : "border-border";
 
   return (
     <Card className={`gap-0 py-0 transition-colors hover:border-foreground/25 ${borderTone}`}>
@@ -93,9 +86,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
         <div className="flex min-w-0 items-start gap-2.5">
           <div
             className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border ${
-              catalog.is_nas_only
-                ? "bg-info text-info-foreground"
-                : "bg-muted text-foreground"
+              catalog.is_nas_only ? "bg-info text-info-foreground" : "bg-muted text-foreground"
             }`}
           >
             {catalog.is_nas_only ? (
@@ -137,7 +128,10 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
             {catalog.has_local_presets && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="secondary" className="gap-1 border border-border px-1.5 py-0.5 text-[10px]">
+                  <Badge
+                    variant="secondary"
+                    className="gap-1 border border-border px-1.5 py-0.5 text-[10px]"
+                  >
                     <Sliders className="size-3" strokeWidth={1.75} />
                     Presets
                   </Badge>
@@ -179,7 +173,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
               <span className="flex min-w-0 items-center gap-1.5 font-medium">
                 <Lock className="size-3.5 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">
-                  {status.lease.checked_out_by_name} ({formatShortDate(status.lease.checked_out_at)})
+                  {status.lease.checked_out_by_name} ({formatShortDate(status.lease.checked_out_at)}
+                  )
                 </span>
               </span>
               <span className="shrink-0 font-mono text-[10px] uppercase opacity-80">Leased</span>
@@ -389,8 +384,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 isCheckedOutElsewhere
                   ? "Catalog is checked out to another machine"
                   : !nasReachable
-                  ? "Connect to NAS to check out"
-                  : "Check out this catalog to this PC"
+                    ? "Connect to NAS to check out"
+                    : "Check out this catalog to this PC"
               }
             >
               <CloudDownload className="size-4" strokeWidth={1.75} />
@@ -431,8 +426,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 !nasReachable
                   ? "Connect to NAS to check in your changes"
                   : catalog.is_locked
-                  ? "Close Lightroom before checking in"
-                  : "Upload changes to NAS and release checkout lease"
+                    ? "Close Lightroom before checking in"
+                    : "Upload changes to NAS and release checkout lease"
               }
             >
               <CloudUpload className="size-4" strokeWidth={1.75} />
@@ -461,8 +456,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                   isCheckedOutElsewhere
                     ? "Disabled while checked out on another machine"
                     : catalog.is_locked
-                    ? "Close Lightroom before restoring"
-                    : "Restore from backup"
+                      ? "Close Lightroom before restoring"
+                      : "Restore from backup"
                 }
               >
                 <RotateCcw className="size-4" strokeWidth={1.75} />
@@ -486,8 +481,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                     {!nasReachable
                       ? "Connect to NAS to check out"
                       : catalog.nas_backup_count === 0
-                      ? "Create a NAS snapshot first before checking out"
-                      : "Acquire NAS checkout lease for this PC"}
+                        ? "Create a NAS snapshot first before checking out"
+                        : "Acquire NAS checkout lease for this PC"}
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -514,8 +509,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 isCheckedOutElsewhere
                   ? "Disabled while checked out on another machine"
                   : catalog.is_locked
-                  ? "Close Lightroom before creating a snapshot"
-                  : "Create verified backup snapshot"
+                    ? "Close Lightroom before creating a snapshot"
+                    : "Create verified backup snapshot"
               }
             >
               <Archive className="size-4" strokeWidth={1.75} />
