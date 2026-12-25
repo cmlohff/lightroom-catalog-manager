@@ -185,7 +185,7 @@ where
     check_cancelled(cancel_flag)?;
 
     // 3. Staging Extraction with Real-time Progress Tracking
-    let temp_staging_dir = catalog_dir.join(format!(".tmp_restore_{}", uuid_v4()));
+    let temp_staging_dir = catalog_dir.join(format!(".tmp_restore_{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
     let _staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
 
@@ -479,8 +479,4 @@ fn rollback_quarantined_paths(quarantined_pairs: &[(PathBuf, PathBuf)], staging_
         }
         let _ = fs::rename(quarantined, live);
     }
-}
-
-fn uuid_v4() -> String {
-    uuid::Uuid::new_v4().to_string()
 }

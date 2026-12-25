@@ -6,16 +6,18 @@ Whenever application code changes (Rust backend or React frontend) are completed
 `C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager`
 
 ### Requirements
-1. **Automated Publishing:** Run the build and publish workflow (which bumps the version across manifests, compiles the standalone `.exe`, publishes it, and clears older release binaries from the destination directory) via:
-   ```bash
-   node scripts/publish.mjs --out "C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"
-   ```
-   *(Or set `LCM_PUBLISH_DIR="C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"` and run `npm.cmd run build` / `npm.cmd run build:minor` / `.\scripts\publish.ps1`.)*
+1. **Local Build vs. Release Publishing:**
+   - Pure local build (no version bump, no publishing): `npm.cmd run build` (runs `build:frontend` + `npx tauri build --no-bundle`).
+   - Automated release & publish (runs verification gate, bumps version across manifests, compiles standalone `.exe`, publishes it, and clears older release binaries from the destination directory):
+     ```powershell
+     node scripts/publish.mjs --out "C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"
+     ```
+     *(Or set `$env:LCM_PUBLISH_DIR = "C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"` and run `npm.cmd run release` / `npm.cmd run release:minor` / `.\scripts\publish.ps1`.)*
 2. **Versioned Executable Naming & Semantic Bumping:** The published executable filename **MUST** adhere to:
    ```text
    lightroom-catalog-manager_<MAJOR>.<MINOR>.<PATCH>.exe
    ```
-   (synchronized across `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`).
+   (synchronized across `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`).
    - **Patch (`--patch` or default):** Bump `PATCH` for bug fixes, data safety checks, integrity guards, and maintenance.
    - **Minor (`--minor`):** Bump `MINOR` when adding new features, extra drawer tools, settings, or backward-compatible capabilities.
    - **Major (`--major`):** Bump `MAJOR` for architectural rewrites, breaking schema shifts, or major fundamental changes to what the application does.
@@ -24,14 +26,15 @@ Whenever application code changes (Rust backend or React frontend) are completed
 
 ## Verification & Codebase Invariants
 
-Before publishing a release, verify all three checks pass with zero errors/warnings:
+Before publishing a release, verify all checks pass with zero errors/warnings (`scripts/publish.mjs` runs `npm.cmd run verify` automatically once configured, and fails fast if the Git working tree is dirty unless `--allow-dirty` is passed):
 - Backend tests: `cargo test --manifest-path src-tauri/Cargo.toml`
+- Frontend typecheck: `npm.cmd run typecheck`
 - Frontend tests: `npm.cmd test`
 - Frontend build: `npm.cmd run build:frontend`
 
 ### Guardrails
 1. **No Hardcoded Personal Paths:** Do not hardcode machine-specific paths (e.g., `C:\Users\cmloh\...`, `C:\Lightroom Catalogs`, `Z:\Photos\...`) in application code, defaults, or `scripts/publish.*`. Pass the Google Drive release path via `--out` or `LCM_PUBLISH_DIR` at publish time.
-2. **Semantic Theme Tokens:** Use semantic Tailwind tokens (`surface-*`, `ink-*`) backed by CSS variables in `src/styles/globals.css` rather than hardcoded dark-only classes (e.g., `text-white` on card surfaces) so both Dark and Light Mode remain legible.
+2. **Semantic `lohff-ui-kit` Theme Tokens:** Use Tailwind v4 semantic tokens bridged from `lohff-ui-kit` (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-positive`, `var(--ui-*)`, and primitives in `src/components/ui/*`) rather than hardcoded dark-only classes (e.g., `text-white` on card surfaces) so all themes and Dark/Light Mode remain legible.
 3. **Strict CSP Compatibility:** `src-tauri/tauri.conf.json` enforces `script-src 'self'`. Never add inline `<script>` blocks to `index.html`; run startup logic (such as theme hydration) in `src/main.tsx`.
 
 ## Git Repository Synchronization

@@ -2,21 +2,23 @@
 
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-blue.svg)](https://v2.tauri.app/)
 [![Rust](https://img.shields.io/badge/Rust-1.80+-orange.svg)](https://www.rust-lang.org/)
-[![React](https://img.shields.io/badge/React-18-61dafb.svg)](https://react.dev/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-v3-38bdf8.svg)](https://tailwindcss.com/)
+[![React](https://img.shields.io/badge/React-19-61dafb.svg)](https://react.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind-v4-38bdf8.svg)](https://tailwindcss.com/)
 
-An on-demand desktop companion built with **Tauri v2** and **Rust** to protect Adobe Lightroom Classic catalogs from database corruption, storage exhaustion, and data loss.
+An on-demand desktop companion built with **Tauri v2**, **Rust**, and **React 19** to protect Adobe Lightroom Classic catalogs from database corruption, storage exhaustion, and data loss—plus multi-machine check-out/check-in workflows and global presets 3-way sync.
 
 ---
 
 ## Key Features & Safety Invariants
 
-* **Preview Cache Exclusion (Saves 85–95% Storage):** Captures strictly the core database (`.lrcat`), develop/AI masking engine (`.lrcat-data`), and user presets (`Lightroom Settings/`), while explicitly excluding hundreds of gigabytes of rebuildable image preview caches (`*.lrdata`).
-* **SQLite Integrity Diagnostics & Compaction:** Verifies database health via `PRAGMA integrity_check;` before committing any archive. Leverages SQLite's native `VACUUM INTO` / `rusqlite::backup` API to checkpoint uncommitted WAL journals, defragment pages, and output a 100% consistent database.
-* **Decoupled Two-Phase Archival:** Compresses the local archive to `<CatalogDir>/Backups/` first and verifies the cryptographic BLAKE3 checksum. Only then is the archive copied to your configured NAS SMB share (mapped drive or UNC path `\\server\share\...`). If the network disconnects or stalls, the local backup remains safely committed.
-* **Surgical In-Place Quarantine Restoration:** Restoring a backup renames *only* the live database files (`.lrcat` and `.lrcat-data`) in place to `*.quarantined_<timestamp>`. The catalog folder and all existing `Previews.lrdata` caches remain completely untouched, eliminating days of thumbnail re-rendering.
+* **Preview Cache Exclusion (Saves 85–95% Storage):** Captures strictly the core database (`.lrcat`), develop/AI masking engine (`.lrcat-data`), and local presets (`Lightroom Settings/`), while explicitly excluding rebuildable image preview caches (`*.lrdata`).
+* **SQLite Integrity Diagnostics & Compaction:** Verifies database health via `PRAGMA integrity_check;` before committing any archive. Uses SQLite's native `VACUUM INTO` / `rusqlite::backup` API to checkpoint uncommitted WAL journals, defragment pages, and output a consistent database.
+* **Decoupled Two-Phase Archival:** Compresses the local archive to `<CatalogDir>/Backups/` first and verifies its BLAKE3 checksum sidecar. Only then is the archive copied to your configured NAS SMB share (mapped drive or UNC path). If the network disconnects or stalls, the local backup remains committed and NAS replication can be pushed later.
+* **Surgical In-Place Quarantine Restoration:** Restoring a backup renames *only* the live database files (`.lrcat` and `.lrcat-data`, plus WAL/SHM journals) in place to `*.quarantined_<timestamp>`. Existing `Previews.lrdata` caches remain untouched.
+* **Multi-Machine Check-Out / Check-In & Travel Smart Previews:** Atomic NAS lease coordination between desktop and laptop, divergence conflict detection, optional Smart Previews travel bundling, pull check-in, and force-release recovery.
+* **Global Presets Backup & 3-Way Sync:** Allowlisted CameraRaw/Lightroom presets diffing, push/pull merge with conflict sibling preservation, machine preference backups, and local rollback archives.
 * **Deterministic Filename Retention:** Pruning parses creation timestamps directly from deterministic archive filenames (`<CatalogName>_backup_YYYY-MM-DD_HHMMSS.tar.zst`), avoiding network round-trip overhead across SMB.
-* **AdGuard Home-Inspired UI:** Dark-mode infrastructure dashboard aesthetic with high-contrast health status badges (amber pill when Lightroom is running, emerald pill when healthy/connected, red alert when target is offline).
+* **Curated `lohff-ui-kit` Themes:** Multiple dark/light themes (`darkroom`, `charcoal`, `antigravity`, `neutral`) with live preview, native window chrome sync, and `script-src 'self'` CSP compliance.
 
 ---
 
@@ -24,78 +26,110 @@ An on-demand desktop companion built with **Tauri v2** and **Rust** to protect A
 
 ```text
 lightroom-catalog-manager/
+├── scripts/                         # Build, verify, and publish tooling
+│   ├── publish.mjs                  # Fail-fast version bump & release publisher
+│   └── publish.ps1                  # Thin PowerShell wrapper around publish.mjs
 ├── src-tauri/                       # Rust Backend (Tauri v2)
-│   ├── capabilities/                # Window permission configuration
-│   │   └── default.json
+│   ├── capabilities/default.json    # Window permission configuration
+│   ├── vendor/lohff-ui-kit/         # Vendored zero-dep Rust theme tokens crate
 │   ├── src/
 │   │   ├── commands/                # Tauri IPC endpoints
-│   │   │   ├── catalog_commands.rs  # Scanning & environment checks
-│   │   │   └── backup_commands.rs   # Snapshot, restore & retention IPC
-│   │   ├── core/                    # Core system engines
-│   │   │   ├── archiver.rs          # Decoupled streaming tar.zst pipeline
-│   │   │   ├── config.rs            # Settings persistence (%APPDATA%)
-│   │   │   ├── integrity.rs         # SQLite PRAGMA check & VACUUM INTO
-│   │   │   ├── process.rs           # Windows process & lockfile detector
+│   │   │   ├── backup_commands.rs   # Snapshot, push, restore, retention, quarantine
+│   │   │   ├── catalog_commands.rs  # Scanning, env checks, settings, theme, logs
+│   │   │   ├── checkout_commands.rs # Travel bundle, check-out/in, lease IPC
+│   │   │   └── presets_commands.rs  # Global presets sync & rollback IPC
+│   │   ├── core/                    # Core engines & utilities
+│   │   │   ├── archiver.rs          # Streaming tar.zst snapshot & NAS replication
+│   │   │   ├── checkout.rs          # Lease state machine & Smart Previews bundling
+│   │   │   ├── config.rs            # Settings persistence & migrations
+│   │   │   ├── integrity.rs         # SQLite PRAGMA check, VACUUM INTO & RocksDB check
+│   │   │   ├── logging.rs           # Rotating tracing-appender logs
+│   │   │   ├── presets.rs           # Global presets allowlist, 3-way diff & sync
+│   │   │   ├── process.rs           # Adobe process & .lrcat.lock detector
+│   │   │   ├── progress.rs          # Cancellable operation registry & progress I/O
 │   │   │   ├── restorer.rs          # Surgical in-place quarantine restorer
 │   │   │   ├── retention.rs         # Deterministic timestamp pruning
 │   │   │   └── scanner.rs           # Catalog discovery & cache measurement
-│   │   ├── models.rs                # Shared Data Transfer Objects (DTOs)
+│   │   ├── models.rs                # Shared DTOs
 │   │   ├── lib.rs                   # App initialization & IPC registration
 │   │   └── main.rs                  # Windows entrypoint
 │   └── tests/                       # Rust integration tests
 │       ├── archiver_tests.rs
+│       ├── checkout_tests.rs
+│       ├── config_tests.rs
 │       ├── integrity_tests.rs
+│       ├── phase3_tests.rs
+│       ├── presets_tests.rs
+│       ├── restorer_tests.rs
 │       └── retention_tests.rs
-├── src/                             # Frontend (React 18 + TypeScript + Tailwind)
-│   ├── components/
-│   │   ├── TopBar.tsx               # Environment badges & theme toggle
-│   │   ├── CatalogCard.tsx          # Catalog card with metrics & triggers
-│   │   ├── CatalogGrid.tsx          # Responsive grid with search filter
-│   │   ├── SnapshotModal.tsx        # Real-time progress bar & stepper
-│   │   ├── RestoreModal.tsx         # Guided recovery stepper
-│   │   ├── BackupsDrawer.tsx        # Backup history & quarantine cleanup
-│   │   └── SettingsModal.tsx        # Directory & retention configuration
-│   ├── services/
-│   │   └── ipc.ts                   # Type-safe Tauri IPC wrapper
+├── src/                             # Frontend (React 19 + TypeScript + Tailwind v4)
+│   ├── __tests__/                   # Vitest + Testing Library component tests
+│   ├── components/                  # Application views & modals
+│   │   ├── ui/                      # lohff-ui-kit / Radix UI primitives
+│   │   ├── TopBar.tsx
+│   │   ├── CatalogGrid.tsx
+│   │   ├── CatalogCard.tsx
+│   │   ├── SnapshotModal.tsx
+│   │   ├── RestoreModal.tsx
+│   │   ├── BackupsDrawer.tsx
+│   │   ├── CheckoutModal.tsx
+│   │   ├── CheckinModal.tsx
+│   │   ├── PullCheckinModal.tsx
+│   │   ├── ForceReleaseModal.tsx
+│   │   ├── PresetsSyncModal.tsx
+│   │   └── SettingsModal.tsx
+│   ├── lib/                         # Theme & utility helpers
+│   ├── services/ipc.ts              # Type-safe Tauri IPC wrapper
 │   ├── styles/
-│   │   └── globals.css              # Dark/light theme design tokens
-│   ├── types/
-│   │   └── index.ts                 # TypeScript interfaces
-│   ├── App.tsx                      # Main application shell
-│   └── main.tsx                     # React DOM root
-├── docs/designs/
-│   └── lightroom_catalog_manager.md # Full technical design document
+│   │   ├── globals.css
+│   │   └── ui-kit/                  # Vendored lohff-ui-kit tokens, themes & OFL fonts
+│   ├── types/index.ts               # Shared TypeScript interfaces
+│   ├── utils/format.ts
+│   ├── App.tsx
+│   └── main.tsx
+├── docs/
+│   ├── archive/                     # Historical v1.0 requirements & Goldfish reviews
+│   └── designs/                     # Historical v1.0 design spec & sitemap
 ├── package.json
-└── vite.config.ts
+├── tsconfig.json
+├── vite.config.ts
+└── vitest.config.ts
 ```
 
 ---
 
-## Development & Testing
+## Development, Testing & Release
 
 ### Prerequisites
-* **Node.js:** v18+ (tested on v26+)
+* **Node.js:** v20+ (tested on v26+)
 * **Rust:** 1.80+ (tested on 1.99+)
 * **C++ Build Tools:** Visual Studio Build Tools with MSVC on Windows
 
-### Build & Run
-```bash
+### Commands
+```powershell
 # 1. Install frontend dependencies
-npm install
+npm.cmd install
 
-# 2. Run in development mode (starts Vite + Tauri desktop window)
-npm run tauri dev
+# 2. Run in development mode (Vite + Tauri desktop window)
+npm.cmd run tauri dev
 
-# 3. Run full Rust integration test suite
+# 3. Typecheck and run frontend tests
+npm.cmd run typecheck
+npm.cmd test
+
+# 4. Run full Rust integration test suite
 cargo test --manifest-path src-tauri/Cargo.toml
 
-# 4. Build standalone executable and publish (defaults to ./published/; override via LCM_PUBLISH_DIR or --out)
-npm run build
-# or
-node scripts/publish.mjs --out "D:\Releases\lightroom-catalog-manager"
-# or via PowerShell
-.\scripts\publish.ps1 -Out "D:\Releases\lightroom-catalog-manager"
+# 5. Pure local build (no version bump, no publishing)
+npm.cmd run build
+
+# 6. Release & publish (runs checks, bumps version, builds standalone .exe, publishes)
+node scripts/publish.mjs --patch --out "D:\Releases\lightroom-catalog-manager"
+# or via PowerShell wrapper
+.\scripts\publish.ps1 -Out "D:\Releases\lightroom-catalog-manager" -Bump patch
 ```
+
+*(On Windows PowerShell 5.1, use `npm.cmd` / `npx.cmd` when script execution policy blocks `.ps1` shims.)*
 
 ---
 

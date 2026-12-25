@@ -1061,17 +1061,20 @@ where
         &progress_callback,
     )?;
 
-    if !snapshot_report.nas_replicated || snapshot_report.nas_backup_path.is_none() {
-        return Err(format!(
+    let nas_backup_path_str = if snapshot_report.nas_replicated {
+        snapshot_report.nas_backup_path.as_deref()
+    } else {
+        None
+    }
+    .ok_or_else(|| {
+        format!(
             "Check-in aborted because NAS replication failed ({}). Your checkout lease remains active.",
             snapshot_report
                 .warning
                 .as_deref()
                 .unwrap_or("unknown NAS error")
-        ));
-    }
-
-    let nas_backup_path_str = snapshot_report.nas_backup_path.as_ref().unwrap();
+        )
+    })?;
     let checkin_backup_filename = Path::new(nas_backup_path_str)
         .file_name()
         .and_then(|s| s.to_str())

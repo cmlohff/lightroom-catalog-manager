@@ -1,5 +1,8 @@
 # Lightroom Catalog Manager
 
+> [!NOTE]
+> **Historical v1.0 Spec — Superseded in Phases 2–5:** This document captures the original v1.0 architecture and review baseline. Subsequent phases intentionally expanded scope beyond original **NG-1** (multi-machine Check-Out/Check-In catalog lease coordination & global presets 3-way sync in Phases 2 and 5) and **NG-4** (opt-in Smart Previews travel bundling in Phase 2). Treat the source code and `README.md` as the current source of truth.
+
 *   **Author:** Christopher Lohff
 *   **Status:** Approved
 *   **Date:** 2026-11-01

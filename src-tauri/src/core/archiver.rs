@@ -57,7 +57,7 @@ fn write_sidecar_atomic(sidecar_path: &Path, digest: &str, archive_filename: &st
     let parent = sidecar_path
         .parent()
         .ok_or_else(|| format!("Invalid sidecar path: {:?}", sidecar_path))?;
-    let tmp_path = parent.join(format!(".tmp_b3_{}.tmp", uuid_v4()));
+    let tmp_path = parent.join(format!(".tmp_b3_{}.tmp", uuid::Uuid::new_v4()));
     let mut tmp_guard = AutoCleanPath::file(tmp_path.clone());
 
     let content = format!("{}  {}\n", digest, archive_filename);
@@ -190,7 +190,7 @@ where
     }
 
     // 4. Stream copy to temporary NAS file with AutoCleanPath guard
-    let nas_tmp_path = nas_catalog_dir.join(format!(".tmp_{}.tar.zst", uuid_v4()));
+    let nas_tmp_path = nas_catalog_dir.join(format!(".tmp_{}.tar.zst", uuid::Uuid::new_v4()));
     let mut nas_tmp_guard = AutoCleanPath::file(nas_tmp_path.clone());
 
     progress_cb(ProgressEvent {
@@ -473,7 +473,7 @@ where
     check_cancelled(cancel_flag)?;
 
     // 3. Staging and Compacting via VACUUM INTO (indeterminate progress)
-    let temp_staging_dir = catalog_dir.join(format!(".tmp_staging_{}", uuid_v4()));
+    let temp_staging_dir = catalog_dir.join(format!(".tmp_staging_{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp_staging_dir).map_err(|e| e.to_string())?;
     let staging_guard = AutoCleanPath::dir(temp_staging_dir.clone());
 
@@ -547,7 +547,7 @@ where
     fs::create_dir_all(&local_backups_dir).map_err(|e| e.to_string())?;
 
     let local_backup_final_path = local_backups_dir.join(&backup_filename);
-    let local_backup_tmp_path = local_backups_dir.join(format!(".tmp_{}.tar.zst", uuid_v4()));
+    let local_backup_tmp_path = local_backups_dir.join(format!(".tmp_{}.tar.zst", uuid::Uuid::new_v4()));
     let mut local_tmp_guard = AutoCleanPath::file(local_backup_tmp_path.clone());
     let local_sidecar_final_path = local_backups_dir.join(&sidecar_filename);
 
@@ -783,8 +783,4 @@ where
         nas_replicated,
         warning: warning_message,
     })
-}
-
-fn uuid_v4() -> String {
-    uuid::Uuid::new_v4().to_string()
 }

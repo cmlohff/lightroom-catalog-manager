@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -13,10 +13,40 @@ const projectRoot = path.resolve(__dirname, '..');
 const fallbackTargetDir = path.resolve(projectRoot, 'published');
 const defaultTargetDir = process.env.LCM_PUBLISH_DIR?.trim() || fallbackTargetDir;
 
+const isWindows = process.platform === 'win32';
+const npmBin = isWindows ? 'npm.cmd' : 'npm';
+const npxBin = isWindows ? 'npx.cmd' : 'npx';
+
+function runCommand(command, args = [], options = {}) {
+  const { capture = false } = options;
+  const result = isWindows && /\.(cmd|bat)$/i.test(command)
+    ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
+        cwd: projectRoot,
+        stdio: capture ? 'pipe' : 'inherit',
+        encoding: capture ? 'utf-8' : undefined,
+      })
+    : spawnSync(command, args, {
+        cwd: projectRoot,
+        stdio: capture ? 'pipe' : 'inherit',
+        encoding: capture ? 'utf-8' : undefined,
+      });
+
+  if (result.error) {
+    throw new Error(`Failed to run ${command}: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const stderr = capture && result.stderr ? `\n${result.stderr.trim()}` : '';
+    throw new Error(`Command failed (${result.status}): ${command} ${args.join(' ')}${stderr}`);
+  }
+  return result;
+}
+
 // Parse CLI flags
 const args = process.argv.slice(2);
 let targetDir = defaultTargetDir;
 let skipBuild = false;
+let skipVerify = false;
+let allowDirty = false;
 let buildBundle = false;
 let bumpType = 'patch'; // 'patch' | 'minor' | 'major'
 let noBump = false;
@@ -28,6 +58,10 @@ for (let i = 0; i < args.length; i++) {
     targetDir = args[++i];
   } else if (arg === '--no-build') {
     skipBuild = true;
+  } else if (arg === '--skip-verify') {
+    skipVerify = true;
+  } else if (arg === '--allow-dirty') {
+    allowDirty = true;
   } else if (arg === '--bundle') {
     buildBundle = true;
   } else if (arg === '--no-bump') {
@@ -45,9 +79,28 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
+const manifestPaths = [
+  path.join(projectRoot, 'package.json'),
+  path.join(projectRoot, 'package-lock.json'),
+  path.join(projectRoot, 'src-tauri', 'tauri.conf.json'),
+  path.join(projectRoot, 'src-tauri', 'Cargo.toml'),
+];
+
+function snapshotManifests() {
+  return manifestPaths
+    .filter((filePath) => fs.existsSync(filePath))
+    .map((filePath) => ({ filePath, content: fs.readFileSync(filePath) }));
+}
+
+function restoreManifests(snapshots) {
+  for (const { filePath, content } of snapshots) {
+    fs.writeFileSync(filePath, content);
+  }
+}
+
 function bumpSemanticVersion(currentVersion, type) {
-  const parts = currentVersion.split('.').map((p) => parseInt(p, 10));
-  if (parts.length !== 3 || parts.some(isNaN)) {
+  const parts = currentVersion.split('.').map((p) => Number.parseInt(p, 10));
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
     throw new Error(`Invalid semantic version string: "${currentVersion}"`);
   }
   let [major, minor, patch] = parts;
@@ -71,19 +124,17 @@ function syncVersionAcrossManifests(newVersion) {
   const pkgPath = path.join(projectRoot, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
   pkg.version = newVersion;
-  fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+  fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
 
   // 2. package-lock.json
   const pkgLockPath = path.join(projectRoot, 'package-lock.json');
   if (fs.existsSync(pkgLockPath)) {
-    try {
-      const pkgLock = JSON.parse(fs.readFileSync(pkgLockPath, 'utf-8'));
-      pkgLock.version = newVersion;
-      if (pkgLock.packages && pkgLock.packages['']) {
-        pkgLock.packages[''].version = newVersion;
-      }
-      fs.writeFileSync(pkgLockPath, JSON.stringify(pkgLock, null, 2) + '\n', 'utf-8');
-    } catch (_) {}
+    const pkgLock = JSON.parse(fs.readFileSync(pkgLockPath, 'utf-8'));
+    pkgLock.version = newVersion;
+    if (pkgLock.packages?.['']) {
+      pkgLock.packages[''].version = newVersion;
+    }
+    fs.writeFileSync(pkgLockPath, `${JSON.stringify(pkgLock, null, 2)}\n`, 'utf-8');
   }
 
   // 3. src-tauri/tauri.conf.json
@@ -91,7 +142,7 @@ function syncVersionAcrossManifests(newVersion) {
   if (fs.existsSync(tauriConfPath)) {
     const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf-8'));
     tauriConf.version = newVersion;
-    fs.writeFileSync(tauriConfPath, JSON.stringify(tauriConf, null, 2) + '\n', 'utf-8');
+    fs.writeFileSync(tauriConfPath, `${JSON.stringify(tauriConf, null, 2)}\n`, 'utf-8');
   }
 
   // 4. src-tauri/Cargo.toml
@@ -100,7 +151,7 @@ function syncVersionAcrossManifests(newVersion) {
     let cargoContent = fs.readFileSync(cargoTomlPath, 'utf-8');
     cargoContent = cargoContent.replace(
       /(^\[package\][\s\S]*?^version\s*=\s*)"[^"]+"/m,
-      `$1"${newVersion}"`
+      `$1"${newVersion}"`,
     );
     fs.writeFileSync(cargoTomlPath, cargoContent, 'utf-8');
   }
@@ -121,40 +172,76 @@ function formatBytes(bytes) {
   return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`;
 }
 
-console.log('\n========================================');
-console.log(' Lightroom Catalog Manager — Build & Publish');
-console.log('========================================\n');
-
-// 1. Version Resolution & Bumping
-const pkgPath = path.join(projectRoot, 'package.json');
-const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
-const currentVersion = pkg.version || '1.0.0';
-let activeVersion = currentVersion;
-
-if (customVersion) {
-  activeVersion = customVersion;
-  console.log(`==> Setting explicit version: ${currentVersion} -> ${activeVersion}`);
-  syncVersionAcrossManifests(activeVersion);
-} else if (!noBump) {
-  activeVersion = bumpSemanticVersion(currentVersion, bumpType);
-  console.log(`==> Bumping ${bumpType.toUpperCase()} version: ${currentVersion} -> ${activeVersion}`);
-  syncVersionAcrossManifests(activeVersion);
-} else {
-  console.log(`==> Using current version (no-bump): ${activeVersion}`);
+function assertCleanWorkingTree() {
+  const status = runCommand('git', ['status', '--porcelain'], { capture: true });
+  const output = (status.stdout || '').trim();
+  if (output.length > 0) {
+    throw new Error(
+      `Git working tree is dirty. Commit or stash changes before publishing (or pass --allow-dirty).\n${output}`,
+    );
+  }
 }
 
-// 2. Compile
-if (!skipBuild) {
-  console.log('\n==> [1/3] Building frontend assets (tsc && vite build)...');
-  execSync('npm run build:frontend', { stdio: 'inherit', cwd: projectRoot });
+console.log('\n========================================');
+console.log(' Lightroom Catalog Manager — Release & Publish');
+console.log('========================================\n');
 
-  console.log('\n==> [2/3] Compiling release executable via Tauri CLI...');
-  const tauriCmd = buildBundle
-    ? 'npx tauri build'
-    : 'npx tauri build --no-bundle';
-  execSync(tauriCmd, { stdio: 'inherit', cwd: projectRoot });
+// 0. Pre-flight clean-tree and verification checks (before mutating manifests)
+if (!allowDirty) {
+  assertCleanWorkingTree();
+}
+
+const pkgPath = path.join(projectRoot, 'package.json');
+const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'));
+
+if (!skipVerify) {
+  console.log('==> [Pre-flight] Running verification suite...');
+  if (pkg.scripts?.verify) {
+    runCommand(npmBin, ['run', 'verify']);
+  } else {
+    runCommand(npmBin, ['run', 'typecheck']);
+    runCommand(npmBin, ['test']);
+    runCommand('cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml']);
+  }
 } else {
-  console.log('\n==> Skipping compilation (--no-build specified)...');
+  console.log('==> Skipping verification suite (--skip-verify specified)...');
+}
+
+// 1. Version Resolution & Bumping (with rollback on build failure)
+const currentVersion = pkg.version || '1.0.0';
+let activeVersion = currentVersion;
+let manifestBackup = null;
+
+try {
+  if (customVersion) {
+    manifestBackup = snapshotManifests();
+    activeVersion = customVersion;
+    console.log(`\n==> Setting explicit version: ${currentVersion} -> ${activeVersion}`);
+    syncVersionAcrossManifests(activeVersion);
+  } else if (!noBump) {
+    manifestBackup = snapshotManifests();
+    activeVersion = bumpSemanticVersion(currentVersion, bumpType);
+    console.log(`\n==> Bumping ${bumpType.toUpperCase()} version: ${currentVersion} -> ${activeVersion}`);
+    syncVersionAcrossManifests(activeVersion);
+  } else {
+    console.log(`\n==> Using current version (no-bump): ${activeVersion}`);
+  }
+
+  // 2. Compile (tauri.conf.json runs beforeBuildCommand: "npm run build:frontend")
+  if (!skipBuild) {
+    console.log('\n==> [1/2] Compiling release executable via Tauri CLI...');
+    const tauriArgs = buildBundle ? ['tauri', 'build'] : ['tauri', 'build', '--no-bundle'];
+    runCommand(npxBin, tauriArgs);
+  } else {
+    console.log('\n==> Skipping compilation (--no-build specified)...');
+  }
+} catch (err) {
+  if (manifestBackup) {
+    console.warn('\n[WARNING] Release build failed; rolling back version manifest changes...');
+    restoreManifests(manifestBackup);
+  }
+  console.error(`\nError: ${err.message}`);
+  process.exit(1);
 }
 
 // 3. Identify built binaries and target filename with version
@@ -165,12 +252,16 @@ const releaseDir = path.resolve(projectRoot, 'src-tauri', 'target', 'release');
 const sourceExe = path.join(releaseDir, sourceExeName);
 
 if (!fs.existsSync(sourceExe)) {
+  if (manifestBackup) {
+    console.warn('\n[WARNING] Compiled executable missing; rolling back version manifest changes...');
+    restoreManifests(manifestBackup);
+  }
   console.error(`\nError: Compiled executable not found at: ${sourceExe}`);
   process.exit(1);
 }
 
 // 4. Validate Destination Directory
-console.log('\n==> [3/3] Publishing executable...');
+console.log('\n==> [2/2] Publishing executable...');
 let activeTarget = targetDir;
 
 try {
@@ -220,7 +311,8 @@ if (fs.existsSync(bundleDir)) {
 
 // 6. Remove older releases from the destination directory (keep only newly published artifacts)
 const publishedFileNames = new Set(publishedFiles.map((f) => f.name.toLowerCase()));
-const releaseFilePattern = /^(lightroom-catalog-manager(_\d+\.\d+\.\d+)?\.exe|lightroom catalog manager_\d+\.\d+\.\d+.*\.(exe|msi))$/i;
+const releaseFilePattern =
+  /^(lightroom-catalog-manager(_\d+\.\d+\.\d+)?\.exe|lightroom catalog manager_\d+\.\d+\.\d+.*\.(exe|msi))$/i;
 const removedFiles = [];
 
 for (const entry of fs.readdirSync(activeTarget)) {
@@ -242,13 +334,15 @@ console.log('\n========================================');
 console.log(' Publication Succeeded!');
 console.log('========================================');
 console.log(`Published Location: ${activeTarget}`);
-publishedFiles.forEach((file) => {
+for (const file of publishedFiles) {
   console.log(` - File:   ${file.name}`);
   console.log(`   Size:   ${formatBytes(file.size)} (${file.size.toLocaleString()} bytes)`);
   console.log(`   SHA256: ${file.sha256}`);
-});
+}
 if (removedFiles.length > 0) {
   console.log(`Cleared ${removedFiles.length} older release(s):`);
-  removedFiles.forEach((name) => console.log(` - Removed: ${name}`));
+  for (const name of removedFiles) {
+    console.log(` - Removed: ${name}`);
+  }
 }
 console.log('========================================\n');
