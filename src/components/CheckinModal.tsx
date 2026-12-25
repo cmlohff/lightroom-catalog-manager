@@ -9,7 +9,8 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useCancellableOperation } from "../hooks/useCancellableOperation";
 import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
 import type {
@@ -19,7 +20,6 @@ import type {
   CheckoutLease,
   PresetsDiffSummary,
   PresetsPushReport,
-  ProgressEvent,
 } from "../types";
 import { formatBytes } from "../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
@@ -62,15 +62,25 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   const [pushPresets, setPushPresets] = useState(false);
   const [copiedHash, setCopiedHash] = useState(false);
 
-  const [running, setRunning] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [cancelled, setCancelled] = useState(false);
-  const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<CheckinReport | null>(null);
   const [presetsPushReport, setPresetsPushReport] = useState<PresetsPushReport | null>(null);
   const [presetsWarning, setPresetsWarning] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const operationIdRef = useRef<string | null>(null);
+
+  const isCancelBlocked = useCallback(
+    (p: { phase: string } | null) => p?.phase === "ReleasingLease",
+    [],
+  );
+  const op = useCancellableOperation({ onRunningChange, isCancelBlocked });
+  const {
+    running,
+    cancelling,
+    cancelled,
+    progress,
+    error,
+    operationIdRef,
+    run,
+    cancel: handleCancelOperation,
+  } = op;
 
   const lease: CheckoutLease | null =
     catalog && catalog.checkout_status.state === "CheckedOutHere"
@@ -104,61 +114,38 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   };
 
   const handleCheckin = async () => {
-    const opId = crypto.randomUUID();
-    operationIdRef.current = opId;
-    setRunning(true);
-    setCancelling(false);
-    setCancelled(false);
-    setProgress(null);
-    onRunningChange?.(true);
-    setError(null);
     setReport(null);
 
-    try {
-      const res = await api.checkinCatalog(
-        {
-          operation_id: opId,
-          catalog_dir: catalog.catalog_dir,
-          catalog_name: catalog.catalog_name,
-          force_overwrite: Boolean(conflict?.has_conflict && confirmOverwrite),
-        },
-        (ev) => setProgress(ev),
-      );
-      setReport(res);
-      if (pushPresets && showPushPresetsOption) {
-        try {
-          const presetsOpId = crypto.randomUUID();
-          operationIdRef.current = presetsOpId;
-          const pRes = await api.pushGlobalPresets(presetsOpId, (ev) => setProgress(ev));
-          setPresetsPushReport(pRes);
-        } catch (pErr: unknown) {
-          const pMsg = formatIpcError(pErr, "Failed to push global presets");
-          setPresetsWarning(`Catalog checked in, but global presets push failed: ${pMsg}`);
+    const succeeded = await run(
+      async ({ opId, onProgress }) => {
+        const res = await api.checkinCatalog(
+          {
+            operation_id: opId,
+            catalog_dir: catalog.catalog_dir,
+            catalog_name: catalog.catalog_name,
+            force_overwrite: Boolean(conflict?.has_conflict && confirmOverwrite),
+          },
+          onProgress,
+        );
+        setReport(res);
+        if (pushPresets && showPushPresetsOption) {
+          try {
+            const presetsOpId = crypto.randomUUID();
+            operationIdRef.current = presetsOpId;
+            const pRes = await api.pushGlobalPresets(presetsOpId, onProgress);
+            setPresetsPushReport(pRes);
+          } catch (pErr: unknown) {
+            const pMsg = formatIpcError(pErr, "Failed to push global presets");
+            setPresetsWarning(`Catalog checked in, but global presets push failed: ${pMsg}`);
+          }
         }
-      }
-      onSuccess();
-    } catch (err: unknown) {
-      const msg = formatIpcError(err, "Check-in failed");
-      if (msg === "OPERATION_CANCELLED") {
-        setCancelled(true);
-      } else {
-        setError(msg);
-      }
-    } finally {
-      operationIdRef.current = null;
-      setRunning(false);
-      setCancelling(false);
-      onRunningChange?.(false);
-    }
-  };
+        return true;
+      },
+      { fallbackError: "Check-in failed" },
+    );
 
-  const handleCancelOperation = async () => {
-    if (!operationIdRef.current || cancelling || progress?.phase === "ReleasingLease") return;
-    setCancelling(true);
-    try {
-      await api.cancelOperation(operationIdRef.current);
-    } catch (e) {
-      console.error("Failed to cancel check-in:", e);
+    if (succeeded) {
+      onSuccess();
     }
   };
 

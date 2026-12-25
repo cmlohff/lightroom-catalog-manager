@@ -1,9 +1,9 @@
 import { AlertTriangle, CheckCircle2, Download, Loader2 } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
-import { formatIpcError } from "../lib/errors";
+import { useCancellableOperation } from "../hooks/useCancellableOperation";
 import { api } from "../services/ipc";
-import type { CatalogInfo, ProgressEvent, PullCheckinReport } from "../types";
+import type { CatalogInfo, PullCheckinReport } from "../types";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Button } from "./ui/button";
 import {
@@ -29,10 +29,8 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<PullCheckinReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { running, progress, error, run } = useCancellableOperation({ onRunningChange });
 
   if (!catalog) return null;
 
@@ -40,26 +38,22 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
     catalog.checkout_status.state === "CheckinPendingPull" ? catalog.checkout_status.checkin : null;
 
   const handlePull = async () => {
-    setRunning(true);
-    onRunningChange?.(true);
-    setError(null);
     setReport(null);
-
-    try {
-      const res = await api.pullCheckin(
-        {
-          catalog_dir: catalog.catalog_dir,
-          catalog_name: catalog.catalog_name,
-        },
-        (ev) => setProgress(ev),
-      );
+    const res = await run(
+      ({ opId, onProgress }) =>
+        api.pullCheckin(
+          {
+            operation_id: opId,
+            catalog_dir: catalog.catalog_dir,
+            catalog_name: catalog.catalog_name,
+          },
+          onProgress,
+        ),
+      { fallbackError: "Pull failed" },
+    );
+    if (res) {
       setReport(res);
       onSuccess();
-    } catch (err: unknown) {
-      setError(formatIpcError(err, "Pull failed"));
-    } finally {
-      setRunning(false);
-      onRunningChange?.(false);
     }
   };
 

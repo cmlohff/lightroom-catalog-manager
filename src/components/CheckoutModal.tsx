@@ -9,7 +9,8 @@ import {
   Server,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useCancellableOperation } from "../hooks/useCancellableOperation";
 import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
 import type {
@@ -18,7 +19,6 @@ import type {
   CheckoutReport,
   PresetsDiffSummary,
   PresetsPullReport,
-  ProgressEvent,
 } from "../types";
 import { formatBytes } from "../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
@@ -65,15 +65,25 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [pullPresets, setPullPresets] = useState(hasNasPresets && !photoshopRunning);
   const [latestNasBackup, setLatestNasBackup] = useState<BackupFileMeta | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(true);
-  const [running, setRunning] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [cancelled, setCancelled] = useState(false);
-  const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<CheckoutReport | null>(null);
   const [presetsPullReport, setPresetsPullReport] = useState<PresetsPullReport | null>(null);
   const [presetsWarning, setPresetsWarning] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const operationIdRef = useRef<string | null>(null);
+
+  const isCancelBlocked = useCallback(
+    (p: { phase: string } | null) => p?.phase === "Promoting",
+    [],
+  );
+  const op = useCancellableOperation({ onRunningChange, isCancelBlocked });
+  const {
+    running,
+    cancelling,
+    cancelled,
+    progress,
+    error,
+    operationIdRef,
+    run,
+    cancel: handleCancelOperation,
+  } = op;
 
   useEffect(() => {
     if (!catalog) return;
@@ -101,62 +111,39 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   if (!catalog) return null;
 
   const handleCheckout = async () => {
-    const opId = crypto.randomUUID();
-    operationIdRef.current = opId;
-    setRunning(true);
-    setCancelling(false);
-    setCancelled(false);
-    setProgress(null);
-    onRunningChange?.(true);
-    setError(null);
     setReport(null);
 
-    try {
-      const res = await api.checkoutCatalog(
-        {
-          operation_id: opId,
-          catalog_name: catalog.catalog_name,
-          local_catalog_dir: catalog.catalog_dir,
-          include_smart_previews: includeSmartPreviews && catalog.nas_smart_previews_available,
-          note: note.trim() || undefined,
-        },
-        (ev) => setProgress(ev),
-      );
-      setReport(res);
-      if (pullPresets && hasNasPresets && !photoshopRunning) {
-        try {
-          const presetsOpId = crypto.randomUUID();
-          operationIdRef.current = presetsOpId;
-          const pRes = await api.pullGlobalPresets(presetsOpId, false, (ev) => setProgress(ev));
-          setPresetsPullReport(pRes);
-        } catch (pErr: unknown) {
-          const pMsg = formatIpcError(pErr, "Failed to pull global presets");
-          setPresetsWarning(`Catalog checked out, but global presets pull failed: ${pMsg}`);
+    const succeeded = await run(
+      async ({ opId, onProgress }) => {
+        const res = await api.checkoutCatalog(
+          {
+            operation_id: opId,
+            catalog_name: catalog.catalog_name,
+            local_catalog_dir: catalog.catalog_dir,
+            include_smart_previews: includeSmartPreviews && catalog.nas_smart_previews_available,
+            note: note.trim() || undefined,
+          },
+          onProgress,
+        );
+        setReport(res);
+        if (pullPresets && hasNasPresets && !photoshopRunning) {
+          try {
+            const presetsOpId = crypto.randomUUID();
+            operationIdRef.current = presetsOpId;
+            const pRes = await api.pullGlobalPresets(presetsOpId, false, onProgress);
+            setPresetsPullReport(pRes);
+          } catch (pErr: unknown) {
+            const pMsg = formatIpcError(pErr, "Failed to pull global presets");
+            setPresetsWarning(`Catalog checked out, but global presets pull failed: ${pMsg}`);
+          }
         }
-      }
-      onSuccess();
-    } catch (err: unknown) {
-      const msg = formatIpcError(err, "Checkout failed");
-      if (msg === "OPERATION_CANCELLED") {
-        setCancelled(true);
-      } else {
-        setError(msg);
-      }
-    } finally {
-      operationIdRef.current = null;
-      setRunning(false);
-      setCancelling(false);
-      onRunningChange?.(false);
-    }
-  };
+        return true;
+      },
+      { fallbackError: "Checkout failed" },
+    );
 
-  const handleCancelOperation = async () => {
-    if (!operationIdRef.current || cancelling || progress?.phase === "Promoting") return;
-    setCancelling(true);
-    try {
-      await api.cancelOperation(operationIdRef.current);
-    } catch (e) {
-      console.error("Failed to cancel checkout:", e);
+    if (succeeded) {
+      onSuccess();
     }
   };
 

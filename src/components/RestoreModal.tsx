@@ -9,10 +9,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useCancellableOperation } from "../hooks/useCancellableOperation";
 import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
-import type { BackupFileMeta, CatalogInfo, ProgressEvent, RestoreReport } from "../types";
+import type { BackupFileMeta, CatalogInfo, RestoreReport } from "../types";
 import { formatBytes } from "../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -46,13 +47,23 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
   const [backups, setBackups] = useState<BackupFileMeta[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(true);
   const [selectedBackup, setSelectedBackup] = useState<string>("");
-  const [running, setRunning] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [cancelled, setCancelled] = useState(false);
-  const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<RestoreReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const operationIdRef = useRef<string | null>(null);
+
+  const isCancelBlocked = useCallback(
+    (p: { phase: string } | null) => p?.phase === "Promoting",
+    [],
+  );
+  const op = useCancellableOperation({ onRunningChange, isCancelBlocked });
+  const {
+    running,
+    cancelling,
+    cancelled,
+    progress,
+    error,
+    setError,
+    run,
+    cancel: handleCancelOperation,
+  } = op;
 
   const loadBackups = useCallback(async () => {
     if (!catalog) return;
@@ -72,7 +83,7 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
     } finally {
       setLoadingBackups(false);
     }
-  }, [catalog, initialBackupPath]);
+  }, [catalog, initialBackupPath, setError]);
 
   useEffect(() => {
     if (catalog) {
@@ -84,52 +95,25 @@ export const RestoreModal: React.FC<RestoreModalProps> = ({
 
   const handleStartRestore = async () => {
     if (!selectedBackup) return;
-    const opId = crypto.randomUUID();
-    operationIdRef.current = opId;
-    setRunning(true);
-    setCancelling(false);
-    setCancelled(false);
-    setProgress(null);
-    onRunningChange?.(true);
-    setError(null);
     setReport(null);
 
-    try {
-      const result = await api.restoreSnapshot(
-        {
-          operation_id: opId,
-          backup_file_path: selectedBackup,
-          catalog_dir: catalog.catalog_dir,
-          catalog_name: catalog.catalog_name,
-        },
-        (ev) => {
-          setProgress(ev);
-        },
-      );
+    const result = await run(
+      ({ opId, onProgress }) =>
+        api.restoreSnapshot(
+          {
+            operation_id: opId,
+            backup_file_path: selectedBackup,
+            catalog_dir: catalog.catalog_dir,
+            catalog_name: catalog.catalog_name,
+          },
+          onProgress,
+        ),
+      { fallbackError: "Restoration failed" },
+    );
+
+    if (result) {
       setReport(result);
       onSuccess();
-    } catch (err: unknown) {
-      const msg = formatIpcError(err, "Restoration failed");
-      if (msg === "OPERATION_CANCELLED") {
-        setCancelled(true);
-      } else {
-        setError(msg);
-      }
-    } finally {
-      operationIdRef.current = null;
-      setRunning(false);
-      setCancelling(false);
-      onRunningChange?.(false);
-    }
-  };
-
-  const handleCancelOperation = async () => {
-    if (!operationIdRef.current || cancelling || progress?.phase === "Promoting") return;
-    setCancelling(true);
-    try {
-      await api.cancelOperation(operationIdRef.current);
-    } catch (e) {
-      console.error("Failed to cancel restore:", e);
     }
   };
 

@@ -1,4 +1,5 @@
 use crate::core::config::{load_settings, save_settings};
+use crate::core::platform::get_available_space;
 use crate::core::process::detect_adobe_apps_running;
 use crate::core::scanner::scan_catalogs_in_root;
 use crate::models::{
@@ -199,61 +200,5 @@ pub fn normalize_windows_path(p: &str) -> String {
         format!(r"\\{}", segments.join("\\"))
     } else {
         converted
-    }
-}
-
-fn get_available_space(path: &Path) -> Option<u64> {
-    #[cfg(windows)]
-    {
-        use std::ffi::OsString;
-        use std::os::windows::ffi::OsStrExt;
-
-        // Find the nearest existing ancestor path if the target directory doesn't exist yet
-        let target = path
-            .ancestors()
-            .find(|p| p.exists())
-            .unwrap_or(path);
-
-        // Ensure trailing backslash for Windows drive root and UNC share root
-        let mut path_str = target.to_string_lossy().to_string();
-        if !path_str.ends_with('\\') {
-            path_str.push('\\');
-        }
-
-        let os_str = OsString::from(path_str);
-        let wide: Vec<u16> = os_str.encode_wide().chain(Some(0)).collect();
-        let mut free_bytes_available: u64 = 0;
-        let mut total_number_of_bytes: u64 = 0;
-        let mut total_number_of_free_bytes: u64 = 0;
-
-        extern "system" {
-            fn GetDiskFreeSpaceExW(
-                lpDirectoryName: *const u16,
-                lpFreeBytesAvailableToCaller: *mut u64,
-                lpTotalNumberOfBytes: *mut u64,
-                lpTotalNumberOfFreeBytes: *mut u64,
-            ) -> i32;
-        }
-
-        let ret = unsafe {
-            GetDiskFreeSpaceExW(
-                wide.as_ptr(),
-                &mut free_bytes_available,
-                &mut total_number_of_bytes,
-                &mut total_number_of_free_bytes,
-            )
-        };
-
-        if ret != 0 {
-            Some(free_bytes_available)
-        } else {
-            None
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        let _ = path;
-        None
     }
 }

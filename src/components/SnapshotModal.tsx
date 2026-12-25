@@ -12,15 +12,11 @@ import {
   Loader2,
 } from "lucide-react";
 import type React from "react";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { useCancellableOperation } from "../hooks/useCancellableOperation";
 import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
-import type {
-  CatalogInfo,
-  ProgressEvent,
-  SmartPreviewsBundleReport,
-  SnapshotReport,
-} from "../types";
+import type { CatalogInfo, SmartPreviewsBundleReport, SnapshotReport } from "../types";
 import { formatBytes } from "../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Button } from "./ui/button";
@@ -62,15 +58,21 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
   const [bundleSmartPreviews, setBundleSmartPreviews] = useState(false);
   const [customPath, setCustomPath] = useState("");
   const [useCustomLocation, setUseCustomLocation] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [cancelled, setCancelled] = useState(false);
-  const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [report, setReport] = useState<SnapshotReport | null>(null);
   const [spReport, setSpReport] = useState<SmartPreviewsBundleReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
-  const operationIdRef = useRef<string | null>(null);
+
+  const op = useCancellableOperation({ onRunningChange });
+  const {
+    running,
+    cancelling,
+    cancelled,
+    progress,
+    error,
+    setError,
+    run,
+    cancel: handleCancelOperation,
+  } = op;
 
   const handleCopyHash = (hash: string) => {
     navigator.clipboard.writeText(hash);
@@ -101,75 +103,48 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
     catalog.smart_previews_size_bytes > 0 && nasReachable && replicateToNas;
 
   const handleStartSnapshot = async () => {
-    const opId = crypto.randomUUID();
-    operationIdRef.current = opId;
-    setRunning(true);
-    setCancelling(false);
-    setCancelled(false);
-    setProgress(null);
-    onRunningChange?.(true);
-    setError(null);
     setReport(null);
     setSpReport(null);
+    const hasCustomTarget = useCustomLocation && customPath.trim().length > 0;
 
-    try {
-      const hasCustomTarget = useCustomLocation && customPath.trim().length > 0;
-      if (canBundleSmartPreviews && bundleSmartPreviews) {
-        const travelResult = await api.prepareTravelBundle(
-          {
-            operation_id: opId,
-            catalog_dir: catalog.catalog_dir,
-            catalog_name: catalog.catalog_name,
-            include_smart_previews: true,
-            custom_nas_path: hasCustomTarget ? customPath.trim() : undefined,
-          },
-          (ev) => {
-            setProgress(ev);
-          },
-        );
-        setReport({
-          ...travelResult.snapshot,
-          warning: travelResult.warning ?? travelResult.snapshot.warning,
-        });
-        setSpReport(travelResult.smart_previews ?? null);
-      } else {
-        const result = await api.createSnapshot(
-          {
-            operation_id: opId,
-            catalog_dir: catalog.catalog_dir,
-            catalog_name: catalog.catalog_name,
-            replicate_to_nas: (nasReachable && replicateToNas) || hasCustomTarget,
-            custom_nas_path: hasCustomTarget ? customPath.trim() : undefined,
-          },
-          (ev) => {
-            setProgress(ev);
-          },
-        );
-        setReport(result);
-      }
+    const succeeded = await run(
+      async ({ opId, onProgress }) => {
+        if (canBundleSmartPreviews && bundleSmartPreviews) {
+          const travelResult = await api.prepareTravelBundle(
+            {
+              operation_id: opId,
+              catalog_dir: catalog.catalog_dir,
+              catalog_name: catalog.catalog_name,
+              include_smart_previews: true,
+              custom_nas_path: hasCustomTarget ? customPath.trim() : undefined,
+            },
+            onProgress,
+          );
+          setReport({
+            ...travelResult.snapshot,
+            warning: travelResult.warning ?? travelResult.snapshot.warning,
+          });
+          setSpReport(travelResult.smart_previews ?? null);
+        } else {
+          const result = await api.createSnapshot(
+            {
+              operation_id: opId,
+              catalog_dir: catalog.catalog_dir,
+              catalog_name: catalog.catalog_name,
+              replicate_to_nas: (nasReachable && replicateToNas) || hasCustomTarget,
+              custom_nas_path: hasCustomTarget ? customPath.trim() : undefined,
+            },
+            onProgress,
+          );
+          setReport(result);
+        }
+        return true;
+      },
+      { fallbackError: "Snapshot failed" },
+    );
+
+    if (succeeded) {
       onSuccess();
-    } catch (err: unknown) {
-      const msg = formatIpcError(err, "Snapshot failed");
-      if (msg === "OPERATION_CANCELLED") {
-        setCancelled(true);
-      } else {
-        setError(msg);
-      }
-    } finally {
-      operationIdRef.current = null;
-      setRunning(false);
-      setCancelling(false);
-      onRunningChange?.(false);
-    }
-  };
-
-  const handleCancelOperation = async () => {
-    if (!operationIdRef.current || cancelling) return;
-    setCancelling(true);
-    try {
-      await api.cancelOperation(operationIdRef.current);
-    } catch (e) {
-      console.error("Failed to cancel snapshot:", e);
     }
   };
 

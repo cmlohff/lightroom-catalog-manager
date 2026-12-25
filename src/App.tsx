@@ -4,11 +4,11 @@ import { CatalogGrid } from "./components/CatalogGrid";
 import { CheckinModal } from "./components/CheckinModal";
 import { CheckoutModal } from "./components/CheckoutModal";
 import { ForceReleaseModal } from "./components/ForceReleaseModal";
-import { PresetsSyncModal } from "./components/PresetsSyncModal";
 import { PullCheckinModal } from "./components/PullCheckinModal";
+import { PresetsSyncModal } from "./components/presets/PresetsSyncModal";
 import { RestoreModal } from "./components/RestoreModal";
-import { SettingsModal } from "./components/SettingsModal";
 import { SnapshotModal } from "./components/SnapshotModal";
+import { SettingsModal } from "./components/settings/SettingsModal";
 import { TopBar } from "./components/TopBar";
 import { Toaster, toast } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -30,6 +30,18 @@ import type {
   ThemePreset,
 } from "./types";
 
+type ActiveDialog =
+  | null
+  | { type: "snapshot"; catalog: CatalogInfo }
+  | { type: "restore"; catalog: CatalogInfo; initialBackupPath: string | null }
+  | { type: "backups"; catalog: CatalogInfo }
+  | { type: "checkout"; catalog: CatalogInfo }
+  | { type: "checkin"; catalog: CatalogInfo }
+  | { type: "pullCheckin"; catalog: CatalogInfo }
+  | { type: "forceRelease"; catalog: CatalogInfo }
+  | { type: "settings" }
+  | { type: "presets" };
+
 export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [env, setEnv] = useState<EnvironmentStatus | null>(null);
@@ -39,22 +51,16 @@ export function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readCachedTheme().mode);
   const darkMode = themeMode === "dark";
 
-  // Active Modals & Drawers
-  const [snapshotCatalog, setSnapshotCatalog] = useState<CatalogInfo | null>(null);
-  const [restoreCatalog, setRestoreCatalog] = useState<CatalogInfo | null>(null);
-  const [restoreInitialBackupPath, setRestoreInitialBackupPath] = useState<string | null>(null);
-  const [backupsCatalog, setBackupsCatalog] = useState<CatalogInfo | null>(null);
-  const [checkoutCatalog, setCheckoutCatalog] = useState<CatalogInfo | null>(null);
-  const [checkinCatalog, setCheckinCatalog] = useState<CatalogInfo | null>(null);
-  const [pullCheckinCatalog, setPullCheckinCatalog] = useState<CatalogInfo | null>(null);
-  const [forceReleaseCatalog, setForceReleaseCatalog] = useState<CatalogInfo | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isPresetsOpen, setIsPresetsOpen] = useState(false);
+  const [activeDialog, setActiveDialog] = useState<ActiveDialog>(null);
   const [presetsStatus, setPresetsStatus] = useState<PresetsDiffSummary | null>(null);
   const [operationRunning, setOperationRunning] = useState(false);
   const envCheckInFlightRef = useRef(false);
   const presetsCheckInFlightRef = useRef(false);
   const prevNasReachableRef = useRef<boolean | null>(null);
+
+  const closeDialogIfIdle = useCallback(() => {
+    if (!operationRunning) setActiveDialog(null);
+  }, [operationRunning]);
 
   const applyAndSyncTheme = useCallback((preset: ThemePreset, mode: ThemeMode) => {
     setThemePreset(preset);
@@ -88,7 +94,6 @@ export function App() {
         const wasReachable = prevNasReachableRef.current;
         prevNasReachableRef.current = status.nas_reachable;
         setEnv(status);
-        // Refresh presets status automatically when NAS transitions from offline -> online
         if (wasReachable === false && status.nas_reachable) {
           void refreshPresetsStatus();
         }
@@ -141,38 +146,23 @@ export function App() {
     }
   }, [applyAndSyncTheme, checkEnvironment, scanCatalogs, refreshPresetsStatus]);
 
-  // Load initial settings and environment
   useEffect(() => {
     void initApp();
   }, [initApp]);
 
-  // Keyboard shortcuts (Esc to close drawers/modals unless an operation is running, Ctrl+R / F5 to refresh)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (operationRunning) {
-          return;
-        }
-        setSnapshotCatalog(null);
-        setRestoreCatalog(null);
-        setRestoreInitialBackupPath(null);
-        setBackupsCatalog(null);
-        setCheckoutCatalog(null);
-        setCheckinCatalog(null);
-        setPullCheckinCatalog(null);
-        setForceReleaseCatalog(null);
-        setIsSettingsOpen(false);
-        setIsPresetsOpen(false);
+        closeDialogIfIdle();
       } else if ((e.ctrlKey && e.key.toLowerCase() === "r") || e.key === "F5") {
         e.preventDefault();
-        handleRefresh();
+        void handleRefresh();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleRefresh, operationRunning]);
+  }, [handleRefresh, closeDialogIfIdle]);
 
-  // Window size and maximize persistence across restarts
   useEffect(() => {
     import("@tauri-apps/api/window").then(async ({ getCurrentWindow, LogicalSize }) => {
       try {
@@ -223,7 +213,6 @@ export function App() {
     };
   }, []);
 
-  // Poll environment periodically with a non-overlapping loop (waits for previous check to finish)
   useEffect(() => {
     if (!settings) return;
     let cancelled = false;
@@ -271,7 +260,7 @@ export function App() {
     const nextPreset = normalizeThemePreset(newSettings.theme_preset);
     const nextMode = normalizeThemeMode(newSettings.theme_mode);
     applyAndSyncTheme(nextPreset, nextMode);
-    handleRefresh(newSettings);
+    void handleRefresh(newSettings);
   };
 
   return (
@@ -282,14 +271,14 @@ export function App() {
           scanRoot={settings?.scan_root ?? ""}
           scanning={scanning}
           presetsStatus={presetsStatus}
-          onOpenPresets={() => setIsPresetsOpen(true)}
+          onOpenPresets={() => setActiveDialog({ type: "presets" })}
           onRefresh={handleRefresh}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSettings={() => setActiveDialog({ type: "settings" })}
           darkMode={darkMode}
           onToggleTheme={handleToggleTheme}
         />
 
-        <main className="flex-1 px-6 py-6 md:px-8 md:py-8 w-full max-w-[2560px] mx-auto">
+        <main className="mx-auto w-full max-w-[2560px] flex-1 px-6 py-6 md:px-8 md:py-8">
           <CatalogGrid
             catalogs={catalogs}
             scanning={scanning}
@@ -297,162 +286,121 @@ export function App() {
             nasReachable={env?.nas_reachable || false}
             scanRoot={settings?.scan_root ?? ""}
             nasTargetPath={settings?.nas_target_path ?? ""}
-            onSnapshot={(cat) => setSnapshotCatalog(cat)}
-            onRestore={(cat) => {
-              setRestoreInitialBackupPath(null);
-              setRestoreCatalog(cat);
-            }}
-            onViewBackups={(cat) => setBackupsCatalog(cat)}
-            onCheckout={(cat) => setCheckoutCatalog(cat)}
-            onCheckin={(cat) => setCheckinCatalog(cat)}
-            onPullCheckin={(cat) => setPullCheckinCatalog(cat)}
-            onForceRelease={(cat) => setForceReleaseCatalog(cat)}
-            onOpenSettings={() => setIsSettingsOpen(true)}
+            onSnapshot={(catalog) => setActiveDialog({ type: "snapshot", catalog })}
+            onRestore={(catalog) =>
+              setActiveDialog({ type: "restore", catalog, initialBackupPath: null })
+            }
+            onViewBackups={(catalog) => setActiveDialog({ type: "backups", catalog })}
+            onCheckout={(catalog) => setActiveDialog({ type: "checkout", catalog })}
+            onCheckin={(catalog) => setActiveDialog({ type: "checkin", catalog })}
+            onPullCheckin={(catalog) => setActiveDialog({ type: "pullCheckin", catalog })}
+            onForceRelease={(catalog) => setActiveDialog({ type: "forceRelease", catalog })}
+            onOpenSettings={() => setActiveDialog({ type: "settings" })}
           />
         </main>
 
-        {/* Snapshot Modal */}
-        {snapshotCatalog && (
+        {activeDialog?.type === "snapshot" && (
           <SnapshotModal
-            catalog={snapshotCatalog}
+            catalog={activeDialog.catalog}
             nasReachable={env?.nas_reachable || false}
             nasPath={settings?.nas_target_path ?? ""}
             localFreeSpaceBytes={env?.local_free_space_bytes}
             onRunningChange={setOperationRunning}
-            onClose={() => {
-              if (!operationRunning) setSnapshotCatalog(null);
-            }}
-            onSuccess={() => {
-              handleRefresh();
-            }}
+            onClose={closeDialogIfIdle}
+            onSuccess={() => void handleRefresh()}
           />
         )}
 
-        {/* Restore Modal */}
-        {restoreCatalog && (
+        {activeDialog?.type === "restore" && (
           <RestoreModal
-            catalog={restoreCatalog}
-            initialBackupPath={restoreInitialBackupPath}
+            catalog={activeDialog.catalog}
+            initialBackupPath={activeDialog.initialBackupPath}
             onRunningChange={setOperationRunning}
-            onClose={() => {
-              if (!operationRunning) {
-                setRestoreCatalog(null);
-                setRestoreInitialBackupPath(null);
-              }
-            }}
-            onSuccess={() => {
-              handleRefresh();
-            }}
+            onClose={closeDialogIfIdle}
+            onSuccess={() => void handleRefresh()}
           />
         )}
 
-        {/* Backups Drawer */}
-        {backupsCatalog && (
+        {activeDialog?.type === "backups" && (
           <BackupsDrawer
-            catalog={backupsCatalog}
+            catalog={activeDialog.catalog}
             retentionLimit={settings?.retention_count || 3}
             nasReachable={env?.nas_reachable || false}
             onRunningChange={setOperationRunning}
-            onClose={() => {
-              if (!operationRunning) setBackupsCatalog(null);
-            }}
-            onRestoreFromBackup={(backupPath) => {
-              setRestoreInitialBackupPath(backupPath);
-              setRestoreCatalog(backupsCatalog);
-            }}
-            onDataChanged={() => {
-              handleRefresh();
-            }}
+            onClose={closeDialogIfIdle}
+            onRestoreFromBackup={(backupPath) =>
+              setActiveDialog({
+                type: "restore",
+                catalog: activeDialog.catalog,
+                initialBackupPath: backupPath,
+              })
+            }
+            onDataChanged={() => void handleRefresh()}
           />
         )}
 
-        {/* Settings Modal */}
-        {isSettingsOpen && settings && (
+        {activeDialog?.type === "settings" && settings && (
           <SettingsModal
             settings={settings}
             onPreviewTheme={(preset, mode) => applyAndSyncTheme(preset, mode)}
             onClose={() => {
-              // Revert live theme preview if the user closed without saving
               applyAndSyncTheme(
                 normalizeThemePreset(settings.theme_preset),
                 normalizeThemeMode(settings.theme_mode),
               );
-              setIsSettingsOpen(false);
+              setActiveDialog(null);
             }}
             onSave={handleSettingsSaved}
           />
         )}
 
-        {/* Checkout Modal */}
-        {checkoutCatalog && (
+        {activeDialog?.type === "checkout" && (
           <CheckoutModal
-            catalog={checkoutCatalog}
+            catalog={activeDialog.catalog}
             presetsStatus={presetsStatus}
             photoshopRunning={env?.photoshop_running || false}
             onRunningChange={setOperationRunning}
-            onClose={() => {
-              if (!operationRunning) setCheckoutCatalog(null);
-            }}
-            onSuccess={() => {
-              handleRefresh();
-            }}
+            onClose={closeDialogIfIdle}
+            onSuccess={() => void handleRefresh()}
           />
         )}
 
-        {/* Checkin Modal */}
-        {checkinCatalog && (
+        {activeDialog?.type === "checkin" && (
           <CheckinModal
-            catalog={checkinCatalog}
+            catalog={activeDialog.catalog}
             presetsStatus={presetsStatus}
             onRunningChange={setOperationRunning}
-            onClose={() => {
-              if (!operationRunning) setCheckinCatalog(null);
-            }}
-            onSuccess={() => {
-              handleRefresh();
-            }}
+            onClose={closeDialogIfIdle}
+            onSuccess={() => void handleRefresh()}
           />
         )}
 
-        {/* Global Presets Sync Modal */}
-        {isPresetsOpen && (
+        {activeDialog?.type === "presets" && (
           <PresetsSyncModal
             status={presetsStatus}
             lightroomRunning={env?.lightroom_running || false}
             photoshopRunning={env?.photoshop_running || false}
             nasReachable={env?.nas_reachable || false}
             onRunningChange={setOperationRunning}
-            onStatusChanged={() => {
-              refreshPresetsStatus();
-            }}
-            onClose={() => {
-              if (!operationRunning) setIsPresetsOpen(false);
-            }}
+            onStatusChanged={() => void refreshPresetsStatus()}
+            onClose={closeDialogIfIdle}
           />
         )}
 
-        {/* Pull Check-In Modal */}
-        {pullCheckinCatalog && (
+        {activeDialog?.type === "pullCheckin" && (
           <PullCheckinModal
-            catalog={pullCheckinCatalog}
+            catalog={activeDialog.catalog}
             onRunningChange={setOperationRunning}
-            onClose={() => {
-              if (!operationRunning) setPullCheckinCatalog(null);
-            }}
-            onSuccess={() => {
-              handleRefresh();
-            }}
+            onClose={closeDialogIfIdle}
+            onSuccess={() => void handleRefresh()}
           />
         )}
 
-        {/* Force Release Lease Modal */}
-        {forceReleaseCatalog && (
+        {activeDialog?.type === "forceRelease" && (
           <ForceReleaseModal
-            catalog={forceReleaseCatalog}
-            onClose={() => setForceReleaseCatalog(null)}
-            onSuccess={() => {
-              handleRefresh();
-            }}
+            catalog={activeDialog.catalog}
+            onClose={() => setActiveDialog(null)}
+            onSuccess={() => void handleRefresh()}
           />
         )}
       </div>

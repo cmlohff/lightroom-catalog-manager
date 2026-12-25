@@ -1,7 +1,9 @@
-use crate::core::checkout::{atomic_replace_file, read_sidecar_blake3};
 use crate::core::integrity::{
     compact_and_checkpoint_database, is_sqlite_database, verify_database_integrity,
     verify_rocksdb_structure,
+};
+use crate::core::io_utils::{
+    atomic_replace_file, read_sidecar_blake3, write_sidecar_atomic, HashingWriter,
 };
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
 use crate::core::progress::{
@@ -18,63 +20,6 @@ use std::time::Instant;
 use walkdir::WalkDir;
 
 const STREAM_BUF_SIZE: usize = 1024 * 1024; // 1 MiB chunked streaming buffer
-
-struct HashingWriter<W: Write> {
-    writer: W,
-    hasher: blake3::Hasher,
-    bytes_written: u64,
-}
-
-impl<W: Write> HashingWriter<W> {
-    fn new(writer: W) -> Self {
-        Self {
-            writer,
-            hasher: blake3::Hasher::new(),
-            bytes_written: 0,
-        }
-    }
-
-    fn finalize(self) -> (W, String, u64) {
-        let hash = self.hasher.finalize().to_hex().to_string();
-        (self.writer, hash, self.bytes_written)
-    }
-}
-
-impl<W: Write> Write for HashingWriter<W> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let n = self.writer.write(buf)?;
-        self.hasher.update(&buf[..n]);
-        self.bytes_written += n as u64;
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.writer.flush()
-    }
-}
-
-fn write_sidecar_atomic(sidecar_path: &Path, digest: &str, archive_filename: &str) -> Result<(), String> {
-    let parent = sidecar_path
-        .parent()
-        .ok_or_else(|| format!("Invalid sidecar path: {:?}", sidecar_path))?;
-    let tmp_path = parent.join(format!(".tmp_b3_{}.tmp", uuid::Uuid::new_v4()));
-    let mut tmp_guard = AutoCleanPath::file(tmp_path.clone());
-
-    let content = format!("{}  {}\n", digest, archive_filename);
-    {
-        let mut f = File::create(&tmp_path)
-            .map_err(|e| format!("Failed to create temporary sidecar {:?}: {}", tmp_path, e))?;
-        f.write_all(content.as_bytes())
-            .and_then(|_| f.flush())
-            .and_then(|_| f.sync_all())
-            .map_err(|e| format!("Failed to write temporary sidecar {:?}: {}", tmp_path, e))?;
-    }
-
-    atomic_replace_file(&tmp_path, sidecar_path)
-        .map_err(|e| format!("Failed to atomically commit sidecar {:?}: {}", sidecar_path, e))?;
-    tmp_guard.disarm();
-    Ok(())
-}
 
 /// Replicates an existing local `.tar.zst` backup archive to `nas_catalog_dir` with:
 /// - local BLAKE3 resolution (using `expected_blake3`, `.blake3` sidecar, or streaming hash)

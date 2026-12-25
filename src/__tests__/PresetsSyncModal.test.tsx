@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { PresetsSyncModal } from "../components/PresetsSyncModal";
+import { PresetsSyncModal } from "../components/presets/PresetsSyncModal";
 import { api } from "../services/ipc";
 import type { BackupEntry, PresetsDiffSummary } from "../types";
 
