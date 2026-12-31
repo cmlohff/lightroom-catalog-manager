@@ -69,19 +69,18 @@ lightroom-catalog-manager/
 │   ├── components/                  # Application views & modals
 │   │   ├── ui/                      # lohff-ui-kit / Radix UI primitives
 │   │   ├── backups/                 # BackupArchiveRow & QuarantineTab
+│   │   ├── catalog/                 # CatalogCard, Banners, Metrics & Actions
+│   │   ├── checkout/                # CheckoutModal, CheckinModal, Forms & Reports
+│   │   ├── media/                   # TravelMediaModal, StageMediaTab & ReturnMediaTab
 │   │   ├── presets/                 # PresetsSyncModal, SyncTab, RollbacksTab & ConflictList
 │   │   ├── settings/                # SettingsModal, PathsTab, BackupTab, Appearance & Logs
+│   │   ├── snapshot/                # SnapshotModal, OptionsForm & SuccessReport
 │   │   ├── TopBar.tsx
 │   │   ├── CatalogGrid.tsx
-│   │   ├── CatalogCard.tsx
-│   │   ├── SnapshotModal.tsx
 │   │   ├── RestoreModal.tsx
 │   │   ├── BackupsDrawer.tsx
-│   │   ├── CheckoutModal.tsx
-│   │   ├── CheckinModal.tsx
 │   │   ├── PullCheckinModal.tsx
-│   │   ├── ForceReleaseModal.tsx
-│   │   └── TravelMediaModal.tsx
+│   │   └── ForceReleaseModal.tsx
 │   ├── hooks/                       # Shared hooks (useCancellableOperation)
 │   ├── lib/                         # Theme, error formatting & utility helpers
 │   ├── services/ipc.ts              # Type-safe Tauri IPC wrapper

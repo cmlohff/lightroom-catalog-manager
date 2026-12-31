@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CheckinModal } from "../components/CheckinModal";
+import { CheckinModal } from "../components/checkout/CheckinModal";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { api } from "../services/ipc";
 import type { CatalogInfo } from "../types";

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { CatalogCard } from "../components/CatalogCard";
+import { CatalogCard } from "../components/catalog/CatalogCard";
 import { TooltipProvider } from "../components/ui/tooltip";
 import type { CatalogInfo } from "../types";
 

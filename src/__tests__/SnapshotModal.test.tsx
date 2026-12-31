@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SnapshotModal } from "../components/SnapshotModal";
+import { SnapshotModal } from "../components/snapshot/SnapshotModal";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { api } from "../services/ipc";
 import type { CatalogInfo, ProgressEvent } from "../types";

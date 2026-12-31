@@ -3,21 +3,17 @@ import {
   AlertTriangle,
   ArrowUpFromLine,
   Ban,
-  Check,
-  CheckCircle2,
   CloudUpload,
-  Copy,
   FolderOpen,
   HardDrive,
   Loader2,
-  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-import { useCancellableOperation } from "../hooks/useCancellableOperation";
-import { formatIpcError } from "../lib/errors";
-import { api } from "../services/ipc";
+import { useCancellableOperation } from "../../hooks/useCancellableOperation";
+import { formatIpcError } from "../../lib/errors";
+import { api } from "../../services/ipc";
 import type {
   CatalogInfo,
   CatalogMediaSummary,
@@ -26,11 +22,11 @@ import type {
   CheckoutLease,
   PresetsDiffSummary,
   PresetsPushReport,
-} from "../types";
-import { formatBytes } from "../utils/format";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
+} from "../../types";
+import { formatBytes } from "../../utils/format";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -38,12 +34,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "./ui/dialog";
-import { Input } from "./ui/input";
-import { Label } from "./ui/label";
-import { Progress } from "./ui/progress";
-import { toast } from "./ui/sonner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Progress } from "../ui/progress";
+import { toast } from "../ui/sonner";
+import { CheckinConflictPanel } from "./CheckinConflictPanel";
+import { CheckinSuccessReport } from "./CheckinSuccessReport";
 
 interface CheckinModalProps {
   catalog: CatalogInfo | null;
@@ -226,8 +223,8 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   return (
     <Dialog
       open={Boolean(catalog)}
-      onOpenChange={(open) => {
-        if (!open && !running) onClose();
+      onOpenChange={(isOpen) => {
+        if (!isOpen && !running) onClose();
       }}
     >
       <DialogContent
@@ -293,65 +290,14 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                 </div>
               )}
 
-              {checkingConflicts ? (
-                <div className="flex items-center gap-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3 text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" strokeWidth={1.75} />
-                  <span>Running pre-flight NAS divergence check...</span>
-                </div>
-              ) : preflightError ? (
-                <Alert variant="destructive">
-                  <AlertTriangle className="size-4" strokeWidth={1.75} />
-                  <AlertDescription className="font-mono text-xs">
-                    {preflightError}
-                  </AlertDescription>
-                </Alert>
-              ) : conflict?.has_conflict ? (
-                <Alert variant="destructive" className="block space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <ShieldAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} />
-                    <div className="space-y-1">
-                      <AlertTitle className="text-xs font-semibold">
-                        Conflict Detected: Newer NAS Backup(s) Found
-                      </AlertTitle>
-                      <AlertDescription className="space-y-1.5 text-xs">
-                        <p>
-                          One or more backups appeared on the NAS after your checkout base (
-                          <code className="font-mono">{conflict.base_backup_filename}</code>):
-                        </p>
-                        <ul className="list-inside list-disc space-y-0.5 font-mono text-[11px]">
-                          {conflict.newer_nas_backups.map((b) => (
-                            <li key={b}>{b}</li>
-                          ))}
-                        </ul>
-                      </AlertDescription>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-2 border-t border-alert-foreground/20 pt-2.5">
-                    <Checkbox
-                      id="confirmOverwrite"
-                      checked={confirmOverwrite}
-                      disabled={running}
-                      onCheckedChange={(checked) => setConfirmOverwrite(checked === true)}
-                      className="mt-0.5"
-                    />
-                    <Label
-                      htmlFor="confirmOverwrite"
-                      className="cursor-pointer text-xs font-normal leading-relaxed text-alert-foreground"
-                    >
-                      I understand another backup was created on the NAS and want to check in my
-                      local catalog as the newest version anyway.
-                    </Label>
-                  </div>
-                </Alert>
-              ) : (
-                <Alert variant="positive">
-                  <CheckCircle2 className="size-4" strokeWidth={1.75} />
-                  <AlertDescription className="text-xs">
-                    No divergence conflicts detected on NAS. Ready to check in cleanly.
-                  </AlertDescription>
-                </Alert>
-              )}
+              <CheckinConflictPanel
+                checkingConflicts={checkingConflicts}
+                preflightError={preflightError}
+                conflict={conflict}
+                confirmOverwrite={confirmOverwrite}
+                running={running}
+                onConfirmOverwriteChange={setConfirmOverwrite}
+              />
 
               {mediaSummary?.has_ssd_folders && (
                 <div className="space-y-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
@@ -501,98 +447,13 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
           )}
 
           {report && (
-            <div className="space-y-3">
-              <Alert variant="positive">
-                <CheckCircle2 className="size-4" strokeWidth={1.75} />
-                <AlertTitle className="text-sm font-semibold">Check-In Complete</AlertTitle>
-                <AlertDescription className="text-xs">
-                  Catalog uploaded to NAS, BLAKE3 verified, and lease released. Your Desktop will
-                  now prompt to Pull Latest.
-                </AlertDescription>
-              </Alert>
-
-              {report.media_return_report && (
-                <Alert variant="info">
-                  <HardDrive className="size-4" strokeWidth={1.75} />
-                  <AlertTitle className="text-xs font-semibold">
-                    Travel RAWs Synced &amp; Remapped to NAS
-                  </AlertTitle>
-                  <AlertDescription className="space-y-1 text-xs">
-                    <p>
-                      Copied <strong>{report.media_return_report.files_copied}</strong> file(s) (
-                      {formatBytes(report.media_return_report.bytes_copied)}) to NAS, skipped{" "}
-                      {report.media_return_report.files_skipped} existing, and remapped{" "}
-                      <strong>
-                        {report.media_return_report.roots_remapped +
-                          report.media_return_report.roots_merged}
-                      </strong>{" "}
-                      root(s) back to NAS.
-                    </p>
-                    {report.media_return_report.unreferenced_nas_folders.length > 0 && (
-                      <p className="text-warning-foreground">
-                        Unreferenced NAS files preserved (not deleted) in{" "}
-                        {report.media_return_report.unreferenced_nas_folders.length} folder(s).
-                      </p>
-                    )}
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              {presetsWarning && (
-                <Alert variant="warning">
-                  <AlertTriangle className="size-4" strokeWidth={1.75} />
-                  <AlertDescription className="text-xs">{presetsWarning}</AlertDescription>
-                </Alert>
-              )}
-
-              <div className="space-y-1.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Check-In Archive</span>
-                  <span className="truncate font-mono text-foreground">
-                    {report.last_checkin.checkin_backup_filename}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">BLAKE3 Checksum</span>
-                  <div className="flex items-center gap-1">
-                    <span
-                      className="font-mono text-positive-foreground"
-                      title={report.last_checkin.checkin_backup_blake3}
-                    >
-                      {report.last_checkin.checkin_backup_blake3.slice(0, 20)}...
-                    </span>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label="Copy BLAKE3 checksum"
-                          onClick={() => handleCopyHash(report.last_checkin.checkin_backup_blake3)}
-                        >
-                          {copiedHash ? (
-                            <Check
-                              className="size-3.5 text-positive-foreground"
-                              strokeWidth={1.75}
-                            />
-                          ) : (
-                            <Copy className="size-3.5" strokeWidth={1.75} />
-                          )}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent side="top">Copy BLAKE3 checksum</TooltipContent>
-                    </Tooltip>
-                  </div>
-                </div>
-                {presetsPushReport && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Global Presets</span>
-                    <span className="font-mono text-positive-foreground tabular-nums">
-                      {presetsPushReport.file_count} file(s) pushed
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
+            <CheckinSuccessReport
+              report={report}
+              presetsPushReport={presetsPushReport}
+              presetsWarning={presetsWarning}
+              copiedHash={copiedHash}
+              onCopyHash={handleCopyHash}
+            />
           )}
 
           {cancelled && (

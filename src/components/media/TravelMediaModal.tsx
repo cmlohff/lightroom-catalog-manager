@@ -4,7 +4,6 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Ban,
-  CheckCircle2,
   FolderOpen,
   HardDrive,
   Loader2,
@@ -14,20 +13,20 @@ import {
 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useCancellableOperation } from "../hooks/useCancellableOperation";
-import { formatIpcError } from "../lib/errors";
-import { api } from "../services/ipc";
+import { useCancellableOperation } from "../../hooks/useCancellableOperation";
+import { formatIpcError } from "../../lib/errors";
+import { api } from "../../services/ipc";
 import type {
   CatalogInfo,
   CatalogMediaSummary,
   ReturnMediaReport,
   StageMediaReport,
-} from "../types";
-import { formatBytes } from "../utils/format";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
+} from "../../types";
+import { formatBytes } from "../../utils/format";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -35,11 +34,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "./ui/dialog";
-import { Input } from "./ui/input";
-import { Label } from "./ui/label";
-import { Progress } from "./ui/progress";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Progress } from "../ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import { ReturnMediaTab } from "./ReturnMediaTab";
+import { StageMediaTab } from "./StageMediaTab";
 
 interface TravelMediaModalProps {
   catalog: CatalogInfo | null;
@@ -88,7 +89,6 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
           ssd_photo_root_override: overrideRoot.trim() || undefined,
         });
         setSummary(res);
-        // Default to Return tab if catalog only has SSD folders (e.g. new road catalog)
         if (res.has_ssd_folders && !res.has_nas_folders) {
           setActiveTab("return");
         }
@@ -158,14 +158,6 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
       else next.delete(relPath);
       return next;
     });
-  };
-
-  const selectAllNas = () => {
-    setSelectedFolders(new Set(nasFolders.map((f) => f.relative_path)));
-  };
-
-  const clearSelection = () => {
-    setSelectedFolders(new Set());
   };
 
   const handleStage = async () => {
@@ -373,256 +365,31 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="stage" className="space-y-3">
-                {nasFolders.length === 0 ? (
-                  <Alert variant="info">
-                    <AlertDescription className="text-xs">
-                      No NAS-rooted folders found in this catalog. If your photos are currently on
-                      your Travel SSD, switch to the <strong>Return to NAS</strong> tab.
-                    </AlertDescription>
-                  </Alert>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">
-                        Select shoot folders to copy{" "}
-                        <strong className="text-foreground">NAS → SSD</strong> and remap in{" "}
-                        <code className="font-mono">.lrcat</code>:
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          disabled={running}
-                          onClick={selectAllNas}
-                        >
-                          Select All
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          disabled={running}
-                          onClick={clearSelection}
-                        >
-                          None
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted/40 p-2">
-                      {nasFolders.map((folder, idx) => {
-                        const checked = selectedFolders.has(folder.relative_path);
-                        const cbId = `travel-stage-folder-${idx}`;
-                        return (
-                          <div
-                            key={folder.relative_path}
-                            className="flex items-center justify-between gap-3 rounded-[var(--ui-radius-btn)] border border-transparent px-2.5 py-2 hover:border-border/70 hover:bg-muted"
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <Checkbox
-                                id={cbId}
-                                checked={checked}
-                                disabled={running}
-                                onCheckedChange={(c) =>
-                                  toggleFolder(folder.relative_path, c === true)
-                                }
-                              />
-                              <Label
-                                htmlFor={cbId}
-                                className="min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 font-normal"
-                              >
-                                <span
-                                  className="block max-w-full truncate font-mono text-xs font-medium text-foreground"
-                                  title={folder.relative_path}
-                                >
-                                  {folder.relative_path || "(Photo Root)"}
-                                </span>
-                                <span className="block text-[11px] text-muted-foreground tabular-nums">
-                                  {folder.file_count} file(s) · {formatBytes(folder.total_bytes)}
-                                  {folder.already_at_dest_count > 0 && (
-                                    <span className="ml-1.5 text-positive-foreground">
-                                      ({folder.already_at_dest_count} already on SSD)
-                                    </span>
-                                  )}
-                                </span>
-                              </Label>
-                            </div>
-                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                              {folder.missing_at_dest_bytes > 0
-                                ? `+${formatBytes(folder.missing_at_dest_bytes)}`
-                                : "Synced"}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {selectedFolders.size > 0 && (
-                      <div className="flex items-center justify-between rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted px-3 py-2 text-[11px]">
-                        <span className="text-muted-foreground">
-                          Selected:{" "}
-                          <strong className="text-foreground">
-                            {selectedFolders.size} folder(s)
-                          </strong>{" "}
-                          ({selectedStats.filesToCopy} file(s) to copy)
-                        </span>
-                        <span className="font-mono font-semibold text-foreground tabular-nums">
-                          {formatBytes(selectedStats.bytesToCopy)}
-                        </span>
-                      </div>
-                    )}
-
-                    {hasInsufficientSsdSpace && (
-                      <Alert variant="destructive">
-                        <AlertTriangle className="size-4" strokeWidth={1.75} />
-                        <AlertDescription className="text-xs">
-                          Not enough free space on Travel SSD (need{" "}
-                          {formatBytes(selectedStats.bytesToCopy)}, available{" "}
-                          {formatBytes(summary?.ssd_free_bytes ?? 0)}).
-                        </AlertDescription>
-                      </Alert>
-                    )}
-
-                    <div className="flex items-start gap-2.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
-                      <Checkbox
-                        id="travelSkipRemap"
-                        checked={skipRemap}
-                        disabled={running}
-                        onCheckedChange={(c) => setSkipRemap(c === true)}
-                        className="mt-0.5"
-                      />
-                      <div className="space-y-0.5">
-                        <Label
-                          htmlFor="travelSkipRemap"
-                          className="cursor-pointer text-xs font-semibold text-foreground"
-                        >
-                          Copy RAWs only (keep this PC&apos;s catalog mapped to NAS)
-                        </Label>
-                        <p className="text-[11px] text-muted-foreground">
-                          Ideal for pre-staging an external SSD on a wired Desktop before checking
-                          out on a WiFi Laptop—your Laptop will skip already-copied files and remap
-                          instantly.
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {stageReport && (
-                  <Alert variant="positive">
-                    <CheckCircle2 className="size-4" strokeWidth={1.75} />
-                    <AlertTitle className="text-xs font-semibold">
-                      Travel RAW Staging Complete
-                    </AlertTitle>
-                    <AlertDescription className="text-xs">
-                      Copied <strong>{stageReport.files_copied}</strong> file(s) (
-                      {formatBytes(stageReport.bytes_copied)}), skipped {stageReport.files_skipped}{" "}
-                      already on SSD
-                      {stageReport.roots_remapped > 0 ? (
-                        <>
-                          , and remapped <strong>{stageReport.roots_remapped}</strong> catalog
-                          root(s) to SSD.
-                        </>
-                      ) : (
-                        <> (this PC&apos;s catalog was left mapped to NAS).</>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )}
+              <TabsContent value="stage">
+                <StageMediaTab
+                  nasFolders={nasFolders}
+                  selectedFolders={selectedFolders}
+                  selectedStats={selectedStats}
+                  ssdFreeBytes={summary?.ssd_free_bytes ?? null}
+                  hasInsufficientSsdSpace={hasInsufficientSsdSpace}
+                  skipRemap={skipRemap}
+                  running={running}
+                  stageReport={stageReport}
+                  onToggleFolder={toggleFolder}
+                  onSelectAll={() =>
+                    setSelectedFolders(new Set(nasFolders.map((f) => f.relative_path)))
+                  }
+                  onClearSelection={() => setSelectedFolders(new Set())}
+                  onSkipRemapChange={setSkipRemap}
+                />
               </TabsContent>
 
-              <TabsContent value="return" className="space-y-3">
-                {ssdFolders.length === 0 ? (
-                  <Alert variant="info">
-                    <AlertDescription className="text-xs">
-                      No SSD-rooted folders found in this catalog. All tracked photos are already
-                      mapped to the NAS (or another path).
-                    </AlertDescription>
-                  </Alert>
-                ) : (
-                  <>
-                    <p className="text-muted-foreground">
-                      Copies any new RAWs and updated <code className="font-mono">.xmp</code>{" "}
-                      sidecars from <strong className="text-foreground">SSD → NAS</strong> and
-                      remaps all SSD roots back to your NAS photo root. Never deletes files from
-                      your SSD or NAS.
-                    </p>
-
-                    <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted/40 p-2">
-                      {ssdFolders.map((folder) => (
-                        <div
-                          key={folder.relative_path}
-                          className="flex items-center justify-between gap-3 rounded-[var(--ui-radius-btn)] px-2.5 py-2"
-                        >
-                          <div className="min-w-0">
-                            <p
-                              className="truncate font-mono text-xs font-medium text-foreground"
-                              title={folder.relative_path}
-                            >
-                              {folder.relative_path || "(Photo Root)"}
-                            </p>
-                            <p className="text-[11px] text-muted-foreground tabular-nums">
-                              {folder.file_count} tracked file(s) ·{" "}
-                              {folder.missing_at_dest_count > 0 ? (
-                                <span className="text-info-foreground">
-                                  {folder.missing_at_dest_count} new/updated to copy (
-                                  {formatBytes(folder.missing_at_dest_bytes)})
-                                </span>
-                              ) : (
-                                <span className="text-positive-foreground">
-                                  All files present on NAS (remap only)
-                                </span>
-                              )}
-                              {folder.unreferenced_nas_count > 0 && (
-                                <span className="ml-1.5 text-warning-foreground">
-                                  · {folder.unreferenced_nas_count} unreferenced on NAS
-                                </span>
-                              )}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {summary && summary.total_unreferenced_nas_files > 0 && (
-                      <Alert variant="warning">
-                        <AlertTriangle className="size-4" strokeWidth={1.75} />
-                        <AlertDescription className="text-xs">
-                          <strong>{summary.total_unreferenced_nas_files}</strong> file(s) inside
-                          these NAS folders are no longer referenced in this catalog (e.g. deleted
-                          on the road). LCM will <strong>never</strong> auto-delete them from your
-                          NAS.
-                        </AlertDescription>
-                      </Alert>
-                    )}
-                  </>
-                )}
-
-                {returnReport && (
-                  <Alert variant="positive">
-                    <CheckCircle2 className="size-4" strokeWidth={1.75} />
-                    <AlertTitle className="text-xs font-semibold">
-                      Return Sync &amp; Remap Complete
-                    </AlertTitle>
-                    <AlertDescription className="space-y-1 text-xs">
-                      <p>
-                        Copied <strong>{returnReport.files_copied}</strong> file(s) (
-                        {formatBytes(returnReport.bytes_copied)}) to NAS, skipped{" "}
-                        {returnReport.files_skipped} existing, and remapped{" "}
-                        <strong>{returnReport.roots_remapped + returnReport.roots_merged}</strong>{" "}
-                        root(s) back to NAS.
-                      </p>
-                      {returnReport.unreferenced_nas_folders.length > 0 && (
-                        <p className="text-warning-foreground">
-                          Unreferenced NAS files preserved in{" "}
-                          {returnReport.unreferenced_nas_folders.length} folder(s).
-                        </p>
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                )}
+              <TabsContent value="return">
+                <ReturnMediaTab
+                  ssdFolders={ssdFolders}
+                  totalUnreferencedNasFiles={summary?.total_unreferenced_nas_files ?? 0}
+                  returnReport={returnReport}
+                />
               </TabsContent>
             </Tabs>
           )}

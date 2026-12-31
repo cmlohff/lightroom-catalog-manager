@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TravelMediaModal } from "../components/TravelMediaModal";
+import { TravelMediaModal } from "../components/media/TravelMediaModal";
 import { api } from "../services/ipc";
 import type { CatalogInfo, CatalogMediaSummary } from "../types";
 

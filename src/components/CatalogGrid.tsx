@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { CatalogInfo } from "../types";
 import { splitBytesForKpi } from "../utils/format";
-import { CatalogCard } from "./CatalogCard";
+import { CatalogCard } from "./catalog/CatalogCard";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
