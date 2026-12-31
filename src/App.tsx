@@ -10,6 +10,7 @@ import { RestoreModal } from "./components/RestoreModal";
 import { SnapshotModal } from "./components/SnapshotModal";
 import { SettingsModal } from "./components/settings/SettingsModal";
 import { TopBar } from "./components/TopBar";
+import { TravelMediaModal } from "./components/TravelMediaModal";
 import { Toaster, toast } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { formatIpcError } from "./lib/errors";
@@ -39,6 +40,7 @@ type ActiveDialog =
   | { type: "checkin"; catalog: CatalogInfo }
   | { type: "pullCheckin"; catalog: CatalogInfo }
   | { type: "forceRelease"; catalog: CatalogInfo }
+  | { type: "travelMedia"; catalog: CatalogInfo }
   | { type: "settings" }
   | { type: "presets" };
 
@@ -295,6 +297,10 @@ export function App() {
             onCheckin={(catalog) => setActiveDialog({ type: "checkin", catalog })}
             onPullCheckin={(catalog) => setActiveDialog({ type: "pullCheckin", catalog })}
             onForceRelease={(catalog) => setActiveDialog({ type: "forceRelease", catalog })}
+            onTravelMedia={(catalog) => setActiveDialog({ type: "travelMedia", catalog })}
+            hasPhotoRootsConfigured={Boolean(
+              settings?.nas_photo_root?.trim() || settings?.travel_ssd_photo_root?.trim(),
+            )}
             onOpenSettings={() => setActiveDialog({ type: "settings" })}
           />
         </main>
@@ -359,6 +365,8 @@ export function App() {
             catalog={activeDialog.catalog}
             presetsStatus={presetsStatus}
             photoshopRunning={env?.photoshop_running || false}
+            nasPhotoRoot={settings?.nas_photo_root ?? ""}
+            defaultSsdPhotoRoot={settings?.travel_ssd_photo_root ?? ""}
             onRunningChange={setOperationRunning}
             onClose={closeDialogIfIdle}
             onSuccess={() => void handleRefresh()}
@@ -369,6 +377,18 @@ export function App() {
           <CheckinModal
             catalog={activeDialog.catalog}
             presetsStatus={presetsStatus}
+            nasPhotoRoot={settings?.nas_photo_root ?? ""}
+            defaultSsdPhotoRoot={settings?.travel_ssd_photo_root ?? ""}
+            onRunningChange={setOperationRunning}
+            onClose={closeDialogIfIdle}
+            onSuccess={() => void handleRefresh()}
+          />
+        )}
+
+        {activeDialog?.type === "travelMedia" && (
+          <TravelMediaModal
+            catalog={activeDialog.catalog}
+            defaultSsdRoot={settings?.travel_ssd_photo_root ?? ""}
             onRunningChange={setOperationRunning}
             onClose={closeDialogIfIdle}
             onSuccess={() => void handleRefresh()}

@@ -48,6 +48,9 @@ fn test_settings_serialization_roundtrip() {
         sync_presets_include_modules: true,
         backup_machine_preferences: false,
         presets_retention_count: 8,
+        nas_photo_root: r"\\synology\Photos".to_string(),
+        travel_ssd_photo_root: r"E:\Photos".to_string(),
+        media_transfer_workers: 6,
     };
 
     let serialized = serde_json::to_string_pretty(&original).unwrap();

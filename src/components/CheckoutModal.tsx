@@ -1,21 +1,26 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
+  ArrowDownToLine,
   Ban,
   CheckCircle2,
   CloudDownload,
   FolderOpen,
+  HardDrive,
   Layers,
   Loader2,
   Server,
+  ShieldCheck,
 } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCancellableOperation } from "../hooks/useCancellableOperation";
 import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
 import type {
   BackupFileMeta,
   CatalogInfo,
+  CatalogMediaSummary,
   CheckoutReport,
   PresetsDiffSummary,
   PresetsPullReport,
@@ -40,6 +45,8 @@ interface CheckoutModalProps {
   catalog: CatalogInfo | null;
   presetsStatus?: PresetsDiffSummary | null;
   photoshopRunning?: boolean;
+  nasPhotoRoot?: string;
+  defaultSsdPhotoRoot?: string;
   onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSuccess: () => void;
@@ -49,6 +56,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   catalog,
   presetsStatus,
   photoshopRunning = false,
+  nasPhotoRoot = "",
+  defaultSsdPhotoRoot = "",
   onRunningChange,
   onClose,
   onSuccess,
@@ -68,6 +77,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [report, setReport] = useState<CheckoutReport | null>(null);
   const [presetsPullReport, setPresetsPullReport] = useState<PresetsPullReport | null>(null);
   const [presetsWarning, setPresetsWarning] = useState<string | null>(null);
+
+  const hasPhotoRootsConfigured = nasPhotoRoot.trim().length > 0;
+  const [mediaSummary, setMediaSummary] = useState<CatalogMediaSummary | null>(null);
+  const [loadingMedia, setLoadingMedia] = useState(false);
+  const [selectedStageFolders, setSelectedStageFolders] = useState<Set<string>>(new Set());
+  const [ssdRootOverride, setSsdRootOverride] = useState(defaultSsdPhotoRoot);
+  const [verifyBlake3, setVerifyBlake3] = useState(false);
 
   const isCancelBlocked = useCallback(
     (p: { phase: string } | null) => p?.phase === "Promoting",
@@ -108,6 +124,58 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setPullPresets(hasNasPresets && !photoshopRunning);
   }, [catalog, hasNasPresets, photoshopRunning]);
 
+  useEffect(() => {
+    if (!catalog || !hasPhotoRootsConfigured) {
+      setMediaSummary(null);
+      setSelectedStageFolders(new Set());
+      return;
+    }
+    setSsdRootOverride(defaultSsdPhotoRoot);
+    setSelectedStageFolders(new Set());
+    setLoadingMedia(true);
+    api
+      .inspectCatalogMedia({
+        catalog_dir: catalog.catalog_dir,
+        catalog_name: catalog.catalog_name,
+        is_nas_only: catalog.is_nas_only,
+        ssd_photo_root_override: defaultSsdPhotoRoot.trim() || undefined,
+      })
+      .then((res) => setMediaSummary(res))
+      .catch(() => setMediaSummary(null))
+      .finally(() => setLoadingMedia(false));
+  }, [catalog, hasPhotoRootsConfigured, defaultSsdPhotoRoot]);
+
+  const stageableNasFolders = useMemo(
+    () => (mediaSummary?.folders ?? []).filter((f) => f.root_location === "Nas"),
+    [mediaSummary],
+  );
+
+  const selectedStageBytes = useMemo(() => {
+    let total = 0;
+    for (const f of stageableNasFolders) {
+      if (selectedStageFolders.has(f.relative_path)) {
+        total += f.missing_at_dest_bytes;
+      }
+    }
+    return total;
+  }, [stageableNasFolders, selectedStageFolders]);
+
+  const handleBrowseSsdOverride = async () => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: "Select Travel SSD Photo Root",
+        defaultPath: ssdRootOverride.trim() || undefined,
+      });
+      if (typeof selected === "string" && selected.trim().length > 0) {
+        setSsdRootOverride(selected);
+      }
+    } catch {
+      // cancelled
+    }
+  };
+
   if (!catalog) return null;
 
   const handleCheckout = async () => {
@@ -122,6 +190,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             local_catalog_dir: catalog.catalog_dir,
             include_smart_previews: includeSmartPreviews && catalog.nas_smart_previews_available,
             note: note.trim() || undefined,
+            stage_folders: Array.from(selectedStageFolders),
+            ssd_photo_root_override:
+              selectedStageFolders.size > 0 && ssdRootOverride.trim()
+                ? ssdRootOverride.trim()
+                : undefined,
+            verify_blake3: verifyBlake3,
           },
           onProgress,
         );
@@ -284,6 +358,147 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               </div>
 
+              {hasPhotoRootsConfigured && (
+                <div className="space-y-2.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <HardDrive className="size-3.5 text-positive-foreground" strokeWidth={1.75} />
+                      Stage RAW Photos to Travel SSD{" "}
+                      <span className="font-normal text-muted-foreground">(Optional)</span>
+                    </span>
+                    {stageableNasFolders.length > 0 && (
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={running}
+                          onClick={() =>
+                            setSelectedStageFolders(
+                              new Set(stageableNasFolders.map((f) => f.relative_path)),
+                            )
+                          }
+                        >
+                          All
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={running}
+                          onClick={() => setSelectedStageFolders(new Set())}
+                        >
+                          None
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+
+                  {loadingMedia ? (
+                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin" strokeWidth={1.75} />
+                      <span>Checking catalog RAW folders...</span>
+                    </div>
+                  ) : stageableNasFolders.length > 0 ? (
+                    <>
+                      <div className="max-h-36 space-y-1 overflow-y-auto rounded-[var(--ui-radius-btn)] border border-border/60 bg-card/60 p-1.5">
+                        {stageableNasFolders.map((folder, idx) => {
+                          const checked = selectedStageFolders.has(folder.relative_path);
+                          const cbId = `checkout-stage-folder-${idx}`;
+                          return (
+                            <div
+                              key={folder.relative_path}
+                              className="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-muted"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <Checkbox
+                                  id={cbId}
+                                  checked={checked}
+                                  disabled={running}
+                                  onCheckedChange={(c) => {
+                                    setSelectedStageFolders((prev) => {
+                                      const next = new Set(prev);
+                                      if (c === true) next.add(folder.relative_path);
+                                      else next.delete(folder.relative_path);
+                                      return next;
+                                    });
+                                  }}
+                                />
+                                <Label
+                                  htmlFor={cbId}
+                                  className="cursor-pointer truncate font-mono text-[11px] font-normal text-foreground"
+                                  title={folder.relative_path}
+                                >
+                                  {folder.relative_path}
+                                </Label>
+                              </div>
+                              <span className="shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums">
+                                {folder.file_count} · {formatBytes(folder.total_bytes)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {selectedStageFolders.size > 0 && (
+                        <div className="space-y-2 pt-1">
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              type="text"
+                              value={ssdRootOverride}
+                              disabled={running}
+                              onChange={(e) => setSsdRootOverride(e.target.value)}
+                              placeholder="Travel SSD Photo Root (e.g. D:\Photos)"
+                              className="h-7 flex-1 bg-card font-mono text-[11px]"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={running}
+                              onClick={() => void handleBrowseSsdOverride()}
+                            >
+                              <FolderOpen className="size-3" strokeWidth={1.75} />
+                              Browse
+                            </Button>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                            <div className="flex items-center gap-1.5">
+                              <Checkbox
+                                id="checkoutVerifyBlake3"
+                                checked={verifyBlake3}
+                                disabled={running}
+                                onCheckedChange={(c) => setVerifyBlake3(c === true)}
+                              />
+                              <Label
+                                htmlFor="checkoutVerifyBlake3"
+                                className="cursor-pointer text-[11px] font-normal text-muted-foreground"
+                              >
+                                <ShieldCheck
+                                  className="size-3 text-positive-foreground"
+                                  strokeWidth={1.75}
+                                />
+                                Verify with BLAKE3 read-back
+                              </Label>
+                            </div>
+                            <span className="font-mono text-foreground tabular-nums">
+                              <ArrowDownToLine className="mr-1 inline size-3" strokeWidth={1.75} />
+                              {selectedStageFolders.size} folder(s) (
+                              {formatBytes(selectedStageBytes)})
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      {mediaSummary?.warning ??
+                        "No NAS-rooted RAW folders detected. You can stage RAWs anytime after checkout using the Travel RAWs button."}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {hasNasPresets && (
                 <div className="flex items-start gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
                   <Checkbox
@@ -381,6 +596,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {report.lease.base_backup_filename}
                   </span>
                 </div>
+                {report.media_stage_report && (
+                  <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-1.5">
+                    <span className="text-muted-foreground">Travel RAWs Staged</span>
+                    <span className="font-mono text-positive-foreground tabular-nums">
+                      {report.media_stage_report.files_copied} copied (
+                      {formatBytes(report.media_stage_report.bytes_copied)}) ·{" "}
+                      {report.media_stage_report.roots_remapped} root(s) remapped
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">Smart Previews</span>
                   <span className="font-mono text-positive-foreground">

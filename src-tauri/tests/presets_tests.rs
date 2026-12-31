@@ -35,6 +35,9 @@ fn make_settings(machine_id: &str, machine_name: &str) -> AppSettings {
         sync_presets_include_modules: false,
         backup_machine_preferences: true,
         presets_retention_count: 5,
+        nas_photo_root: String::new(),
+        travel_ssd_photo_root: String::new(),
+        media_transfer_workers: 4,
     }
 }
 

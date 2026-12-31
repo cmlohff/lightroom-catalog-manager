@@ -4,6 +4,7 @@ pub mod config;
 pub mod integrity;
 pub mod io_utils;
 pub mod logging;
+pub mod media;
 pub mod platform;
 pub mod presets;
 pub mod process;

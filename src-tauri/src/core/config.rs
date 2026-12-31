@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 use crate::models::{
-    default_machine_name, normalize_theme_mode, normalize_theme_preset, AppSettings,
+    clamp_media_transfer_workers, default_machine_name, normalize_theme_mode,
+    normalize_theme_preset, AppSettings,
 };
 
 pub fn get_config_path() -> PathBuf {
@@ -67,6 +68,12 @@ pub fn load_settings() -> AppSettings {
                         let effective_dark = settings.theme_mode == "dark";
                         if settings.dark_mode != effective_dark {
                             settings.dark_mode = effective_dark;
+                            mutated = true;
+                        }
+                        let clamped_workers =
+                            clamp_media_transfer_workers(settings.media_transfer_workers);
+                        if settings.media_transfer_workers != clamped_workers {
+                            settings.media_transfer_workers = clamped_workers;
                             mutated = true;
                         }
                         if mutated {

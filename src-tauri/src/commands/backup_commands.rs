@@ -2,6 +2,7 @@ use crate::commands::catalog_commands::normalize_windows_path;
 use crate::core::archiver::{execute_snapshot_cancellable, replicate_archive_to_nas};
 use crate::core::checkout::ensure_not_checked_out_elsewhere;
 use crate::core::config::load_settings;
+use crate::core::media::write_nas_media_manifest;
 use crate::core::progress::{OperationRegistry, OPERATION_CANCELLED};
 use crate::core::restorer::execute_restore_cancellable;
 use crate::core::retention::{
@@ -160,6 +161,28 @@ pub async fn create_snapshot(
 
         let report = match result {
             Ok(rep) => {
+                if rep.nas_replicated {
+                    let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
+                    let ssd_photo_root = normalize_windows_path(&settings.travel_ssd_photo_root);
+                    if !nas_photo_root.is_empty() || !ssd_photo_root.is_empty() {
+                        let lrcat = Path::new(&request.catalog_dir)
+                            .join(format!("{}.lrcat", rep.catalog_name));
+                        let nas_catalog_dir = Path::new(&nas_target).join(&rep.catalog_name);
+                        if let Err(e) = write_nas_media_manifest(
+                            &rep.catalog_name,
+                            &lrcat,
+                            &nas_catalog_dir,
+                            &nas_photo_root,
+                            &ssd_photo_root,
+                        ) {
+                            tracing::warn!(
+                                catalog = %rep.catalog_name,
+                                error = %e,
+                                "Failed to write NAS media_manifest.json after snapshot"
+                            );
+                        }
+                    }
+                }
                 tracing::info!(
                     operation_id = %op_id,
                     catalog = %rep.catalog_name,

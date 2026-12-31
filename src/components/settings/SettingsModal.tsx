@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { AppearanceTab } from "./AppearanceTab";
 import { BackupTab, PresetsSettingsTab } from "./BackupTab";
 import { DiagnosticsTab } from "./DiagnosticsTab";
-import { PathsTab } from "./PathsTab";
+import { PathsTab, type SettingsFolderField } from "./PathsTab";
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -43,7 +43,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [recentLogs, setRecentLogs] = useState<string[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
 
-  const handleBrowseFolder = async (field: "scan_root" | "nas_target_path", title: string) => {
+  const handleBrowseFolder = async (field: SettingsFolderField, title: string) => {
     try {
       const currentValue = settings[field]?.trim();
       const selected = await open({
@@ -128,6 +128,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       sync_presets_include_modules: false,
       backup_machine_preferences: true,
       presets_retention_count: 5,
+      nas_photo_root: "",
+      travel_ssd_photo_root: "",
+      media_transfer_workers: 4,
     };
     setSettings(next);
     onPreviewTheme?.(next.theme_preset, next.theme_mode);

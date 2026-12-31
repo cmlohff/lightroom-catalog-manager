@@ -30,6 +30,9 @@ const baseSettings: AppSettings = {
   sync_presets_include_modules: false,
   backup_machine_preferences: true,
   presets_retention_count: 5,
+  nas_photo_root: "",
+  travel_ssd_photo_root: "",
+  media_transfer_workers: 4,
 };
 
 describe("SettingsModal", () => {

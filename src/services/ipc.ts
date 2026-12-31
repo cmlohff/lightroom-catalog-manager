@@ -4,12 +4,14 @@ import type {
   BackupEntry,
   BackupFileMeta,
   CatalogInfo,
+  CatalogMediaSummary,
   CheckinConflictReport,
   CheckinReport,
   CheckinRequest,
   CheckoutReport,
   CheckoutRequest,
   EnvironmentStatus,
+  InspectCatalogMediaRequest,
   PrepareTravelBundleReport,
   PrepareTravelBundleRequest,
   PresetsDiffSummary,
@@ -24,8 +26,12 @@ import type {
   RestoreReport,
   RestoreRequest,
   RetentionReport,
+  ReturnMediaReport,
+  ReturnMediaRequest,
   SnapshotReport,
   SnapshotRequest,
+  StageMediaReport,
+  StageMediaRequest,
   ThemeMode,
   ThemePreset,
 } from "../types";
@@ -223,5 +229,35 @@ export const api = {
 
   restorePresetsRollback: async (rollbackPath: string): Promise<string> => {
     return await invoke("restore_presets_rollback", { rollbackPath });
+  },
+
+  inspectCatalogMedia: async (
+    request: InspectCatalogMediaRequest,
+  ): Promise<CatalogMediaSummary> => {
+    return await invoke("inspect_catalog_media", { request });
+  },
+
+  stageCatalogMedia: async (
+    request: StageMediaRequest,
+    onProgress: (event: ProgressEvent) => void,
+  ): Promise<StageMediaReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onProgress;
+    return await invoke("stage_catalog_media", {
+      request,
+      onProgress: channel,
+    });
+  },
+
+  syncCatalogMediaToNas: async (
+    request: ReturnMediaRequest,
+    onProgress: (event: ProgressEvent) => void,
+  ): Promise<ReturnMediaReport> => {
+    const channel = new Channel<ProgressEvent>();
+    channel.onmessage = onProgress;
+    return await invoke("sync_catalog_media_to_nas", {
+      request,
+      onProgress: channel,
+    });
   },
 };

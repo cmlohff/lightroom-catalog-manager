@@ -1,12 +1,17 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   AlertTriangle,
+  ArrowUpFromLine,
   Ban,
   Check,
   CheckCircle2,
   CloudUpload,
   Copy,
+  FolderOpen,
+  HardDrive,
   Loader2,
   ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
@@ -15,6 +20,7 @@ import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
 import type {
   CatalogInfo,
+  CatalogMediaSummary,
   CheckinConflictReport,
   CheckinReport,
   CheckoutLease,
@@ -33,6 +39,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
+import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Progress } from "./ui/progress";
 import { toast } from "./ui/sonner";
@@ -41,6 +48,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 interface CheckinModalProps {
   catalog: CatalogInfo | null;
   presetsStatus?: PresetsDiffSummary | null;
+  nasPhotoRoot?: string;
+  defaultSsdPhotoRoot?: string;
   onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSuccess: () => void;
@@ -49,6 +58,8 @@ interface CheckinModalProps {
 export const CheckinModal: React.FC<CheckinModalProps> = ({
   catalog,
   presetsStatus,
+  nasPhotoRoot = "",
+  defaultSsdPhotoRoot = "",
   onRunningChange,
   onClose,
   onSuccess,
@@ -65,6 +76,12 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   const [report, setReport] = useState<CheckinReport | null>(null);
   const [presetsPushReport, setPresetsPushReport] = useState<PresetsPushReport | null>(null);
   const [presetsWarning, setPresetsWarning] = useState<string | null>(null);
+
+  const hasPhotoRootsConfigured = nasPhotoRoot.trim().length > 0;
+  const [mediaSummary, setMediaSummary] = useState<CatalogMediaSummary | null>(null);
+  const [syncRawsToNas, setSyncRawsToNas] = useState(false);
+  const [ssdRootOverride, setSsdRootOverride] = useState(defaultSsdPhotoRoot);
+  const [verifyBlake3, setVerifyBlake3] = useState(false);
 
   const isCancelBlocked = useCallback(
     (p: { phase: string } | null) => p?.phase === "ReleasingLease",
@@ -95,6 +112,8 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
     setPushPresets(false);
     setPresetsPushReport(null);
     setPresetsWarning(null);
+    setSsdRootOverride(defaultSsdPhotoRoot);
+    setSyncRawsToNas(false);
     api
       .checkCheckinConflicts(catalog.catalog_name)
       .then((res) => setConflict(res))
@@ -102,7 +121,48 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
         setPreflightError(formatIpcError(err, "Failed to verify NAS lease status"));
       })
       .finally(() => setCheckingConflicts(false));
-  }, [catalog]);
+
+    if (hasPhotoRootsConfigured) {
+      api
+        .inspectCatalogMedia({
+          catalog_dir: catalog.catalog_dir,
+          catalog_name: catalog.catalog_name,
+          is_nas_only: false,
+          ssd_photo_root_override: defaultSsdPhotoRoot.trim() || undefined,
+        })
+        .then((res) => {
+          setMediaSummary(res);
+          setSyncRawsToNas(res.has_ssd_folders);
+        })
+        .catch(() => setMediaSummary(null));
+    } else {
+      setMediaSummary(null);
+    }
+  }, [catalog, hasPhotoRootsConfigured, defaultSsdPhotoRoot]);
+
+  const handleBrowseSsdOverride = async () => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: "Select Travel SSD Photo Root",
+        defaultPath: ssdRootOverride.trim() || undefined,
+      });
+      if (typeof selected === "string" && selected.trim().length > 0 && catalog) {
+        setSsdRootOverride(selected);
+        const res = await api.inspectCatalogMedia({
+          catalog_dir: catalog.catalog_dir,
+          catalog_name: catalog.catalog_name,
+          is_nas_only: false,
+          ssd_photo_root_override: selected,
+        });
+        setMediaSummary(res);
+        setSyncRawsToNas(res.has_ssd_folders);
+      }
+    } catch {
+      // cancelled
+    }
+  };
 
   if (!catalog) return null;
 
@@ -124,6 +184,9 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
             catalog_dir: catalog.catalog_dir,
             catalog_name: catalog.catalog_name,
             force_overwrite: Boolean(conflict?.has_conflict && confirmOverwrite),
+            sync_raws_to_nas: Boolean(syncRawsToNas && mediaSummary?.has_ssd_folders),
+            ssd_photo_root_override: ssdRootOverride.trim() || undefined,
+            verify_blake3: verifyBlake3,
           },
           onProgress,
         );
@@ -290,6 +353,94 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                 </Alert>
               )}
 
+              {mediaSummary?.has_ssd_folders && (
+                <div className="space-y-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
+                  <div className="flex items-start gap-2.5">
+                    <Checkbox
+                      id="syncRawsToNasCheckin"
+                      checked={syncRawsToNas}
+                      disabled={running}
+                      onCheckedChange={(c) => setSyncRawsToNas(c === true)}
+                      className="mt-0.5"
+                    />
+                    <div className="flex-1 space-y-1">
+                      <Label
+                        htmlFor="syncRawsToNasCheckin"
+                        className="cursor-pointer text-xs font-semibold text-foreground"
+                      >
+                        <HardDrive
+                          className="size-3.5 text-positive-foreground"
+                          strokeWidth={1.75}
+                        />
+                        Sync Travel SSD RAWs to NAS &amp; Remap Paths before Check-In
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        {mediaSummary.total_files_to_return_to_nas > 0 ? (
+                          <>
+                            <ArrowUpFromLine className="mr-1 inline size-3" strokeWidth={1.75} />
+                            <strong>{mediaSummary.total_files_to_return_to_nas}</strong> new/updated
+                            file(s) ({formatBytes(mediaSummary.total_bytes_to_return_to_nas)}) will
+                            be copied <strong className="text-foreground">SSD → NAS</strong> and
+                            remapped before snapshotting.
+                          </>
+                        ) : (
+                          "All SSD-rooted RAWs are already on the NAS; catalog paths will be remapped back to NAS before snapshotting."
+                        )}
+                      </p>
+                      {mediaSummary.total_unreferenced_nas_files > 0 && (
+                        <p className="text-[11px] text-warning-foreground">
+                          Note: {mediaSummary.total_unreferenced_nas_files} unreferenced file(s)
+                          remain on the NAS (never auto-deleted).
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {syncRawsToNas && (
+                    <div className="space-y-2 border-t border-border/60 pt-2 pl-6">
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="text"
+                          value={ssdRootOverride}
+                          disabled={running}
+                          onChange={(e) => setSsdRootOverride(e.target.value)}
+                          placeholder="Travel SSD Photo Root (e.g. D:\Photos)"
+                          className="h-7 flex-1 bg-card font-mono text-[11px]"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={running}
+                          onClick={() => void handleBrowseSsdOverride()}
+                        >
+                          <FolderOpen className="size-3" strokeWidth={1.75} />
+                          Browse
+                        </Button>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <Checkbox
+                          id="checkinVerifyBlake3"
+                          checked={verifyBlake3}
+                          disabled={running}
+                          onCheckedChange={(c) => setVerifyBlake3(c === true)}
+                        />
+                        <Label
+                          htmlFor="checkinVerifyBlake3"
+                          className="cursor-pointer text-[11px] font-normal text-muted-foreground"
+                        >
+                          <ShieldCheck
+                            className="size-3 text-positive-foreground"
+                            strokeWidth={1.75}
+                          />
+                          Verify copied RAWs with BLAKE3 read-back
+                        </Label>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {showPushPresetsOption && (
                 <div className="flex items-start gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
                   <Checkbox
@@ -359,6 +510,33 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                   now prompt to Pull Latest.
                 </AlertDescription>
               </Alert>
+
+              {report.media_return_report && (
+                <Alert variant="info">
+                  <HardDrive className="size-4" strokeWidth={1.75} />
+                  <AlertTitle className="text-xs font-semibold">
+                    Travel RAWs Synced &amp; Remapped to NAS
+                  </AlertTitle>
+                  <AlertDescription className="space-y-1 text-xs">
+                    <p>
+                      Copied <strong>{report.media_return_report.files_copied}</strong> file(s) (
+                      {formatBytes(report.media_return_report.bytes_copied)}) to NAS, skipped{" "}
+                      {report.media_return_report.files_skipped} existing, and remapped{" "}
+                      <strong>
+                        {report.media_return_report.roots_remapped +
+                          report.media_return_report.roots_merged}
+                      </strong>{" "}
+                      root(s) back to NAS.
+                    </p>
+                    {report.media_return_report.unreferenced_nas_folders.length > 0 && (
+                      <p className="text-warning-foreground">
+                        Unreferenced NAS files preserved (not deleted) in{" "}
+                        {report.media_return_report.unreferenced_nas_folders.length} folder(s).
+                      </p>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
 
               {presetsWarning && (
                 <Alert variant="warning">

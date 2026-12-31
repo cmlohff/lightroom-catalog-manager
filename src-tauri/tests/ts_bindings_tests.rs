@@ -18,6 +18,10 @@ fn export_entries(cfg: &Config) -> Vec<(&'static str, String)> {
         ("BackupFileMeta.ts", BackupFileMeta::export_to_string(cfg).expect("BackupFileMeta")),
         ("CatalogInfo.ts", CatalogInfo::export_to_string(cfg).expect("CatalogInfo")),
         (
+            "CatalogMediaSummary.ts",
+            CatalogMediaSummary::export_to_string(cfg).expect("CatalogMediaSummary"),
+        ),
+        (
             "CheckinConflictReport.ts",
             CheckinConflictReport::export_to_string(cfg).expect("CheckinConflictReport"),
         ),
@@ -31,12 +35,32 @@ fn export_entries(cfg: &Config) -> Vec<(&'static str, String)> {
             "EnvironmentStatus.ts",
             EnvironmentStatus::export_to_string(cfg).expect("EnvironmentStatus"),
         ),
+        (
+            "InspectCatalogMediaRequest.ts",
+            InspectCatalogMediaRequest::export_to_string(cfg).expect("InspectCatalogMediaRequest"),
+        ),
         ("LastCheckin.ts", LastCheckin::export_to_string(cfg).expect("LastCheckin")),
         (
             "LocalPresetsSyncState.ts",
             LocalPresetsSyncState::export_to_string(cfg).expect("LocalPresetsSyncState"),
         ),
         ("LocalSyncState.ts", LocalSyncState::export_to_string(cfg).expect("LocalSyncState")),
+        (
+            "MediaFolderInfo.ts",
+            MediaFolderInfo::export_to_string(cfg).expect("MediaFolderInfo"),
+        ),
+        (
+            "MediaManifest.ts",
+            MediaManifest::export_to_string(cfg).expect("MediaManifest"),
+        ),
+        (
+            "MediaManifestFolder.ts",
+            MediaManifestFolder::export_to_string(cfg).expect("MediaManifestFolder"),
+        ),
+        (
+            "MediaRootLocation.ts",
+            MediaRootLocation::export_to_string(cfg).expect("MediaRootLocation"),
+        ),
         (
             "PrepareTravelBundleReport.ts",
             PrepareTravelBundleReport::export_to_string(cfg).expect("PrepareTravelBundleReport"),
@@ -86,11 +110,31 @@ fn export_entries(cfg: &Config) -> Vec<(&'static str, String)> {
         ("RestoreRequest.ts", RestoreRequest::export_to_string(cfg).expect("RestoreRequest")),
         ("RetentionReport.ts", RetentionReport::export_to_string(cfg).expect("RetentionReport")),
         (
+            "ReturnMediaReport.ts",
+            ReturnMediaReport::export_to_string(cfg).expect("ReturnMediaReport"),
+        ),
+        (
+            "ReturnMediaRequest.ts",
+            ReturnMediaRequest::export_to_string(cfg).expect("ReturnMediaRequest"),
+        ),
+        (
             "SmartPreviewsBundleReport.ts",
             SmartPreviewsBundleReport::export_to_string(cfg).expect("SmartPreviewsBundleReport"),
         ),
         ("SnapshotReport.ts", SnapshotReport::export_to_string(cfg).expect("SnapshotReport")),
         ("SnapshotRequest.ts", SnapshotRequest::export_to_string(cfg).expect("SnapshotRequest")),
+        (
+            "StageMediaReport.ts",
+            StageMediaReport::export_to_string(cfg).expect("StageMediaReport"),
+        ),
+        (
+            "StageMediaRequest.ts",
+            StageMediaRequest::export_to_string(cfg).expect("StageMediaRequest"),
+        ),
+        (
+            "UnreferencedNasFolderNotice.ts",
+            UnreferencedNasFolderNotice::export_to_string(cfg).expect("UnreferencedNasFolderNotice"),
+        ),
     ]
 }
 

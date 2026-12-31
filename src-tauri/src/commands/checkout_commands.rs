@@ -6,6 +6,10 @@ use crate::core::checkout::{
     execute_pull_checkin_cancellable, force_release_lease as core_force_release_lease,
 };
 use crate::core::config::load_settings;
+use crate::core::media::{
+    stage_catalog_media_cancellable, sync_catalog_media_to_nas_cancellable,
+    write_nas_media_manifest,
+};
 use crate::core::progress::{OperationRegistry, OPERATION_CANCELLED};
 use crate::core::retention::{evaluate_directory_retention, prune_backup_files};
 use crate::models::{
@@ -109,6 +113,29 @@ pub async fn prepare_travel_bundle(
             }
         }
 
+        if snapshot.nas_replicated {
+            let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
+            let ssd_photo_root = normalize_windows_path(&settings.travel_ssd_photo_root);
+            if !nas_photo_root.is_empty() || !ssd_photo_root.is_empty() {
+                let lrcat = Path::new(&request.catalog_dir)
+                    .join(format!("{}.lrcat", snapshot.catalog_name));
+                let nas_catalog_dir = Path::new(&nas_target).join(&snapshot.catalog_name);
+                if let Err(e) = write_nas_media_manifest(
+                    &snapshot.catalog_name,
+                    &lrcat,
+                    &nas_catalog_dir,
+                    &nas_photo_root,
+                    &ssd_photo_root,
+                ) {
+                    tracing::warn!(
+                        catalog = %snapshot.catalog_name,
+                        error = %e,
+                        "Failed to write NAS media_manifest.json after travel bundle"
+                    );
+                }
+            }
+        }
+
         crate::core::scanner::clear_dir_size_cache();
 
         if settings.auto_prune_after_snapshot {
@@ -204,7 +231,32 @@ pub async fn checkout_catalog(
 
     tokio::task::spawn_blocking(move || {
         let _op_guard = op_guard;
-        let result = execute_checkout_cancellable(
+        let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
+        let ssd_photo_root = normalize_windows_path(
+            request
+                .ssd_photo_root_override
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&settings.travel_ssd_photo_root),
+        );
+
+        if !request.stage_folders.is_empty() {
+            if nas_photo_root.is_empty() || !Path::new(&nas_photo_root).exists() {
+                return Err(format!(
+                    "NAS Photo Root '{}' is not configured or unreachable. Configure it in Settings before staging RAWs.",
+                    nas_photo_root
+                ));
+            }
+            if ssd_photo_root.is_empty() {
+                return Err(
+                    "Travel SSD Photo Root is not configured. Configure it in Settings or choose an override before staging RAWs."
+                        .to_string(),
+                );
+            }
+        }
+
+        let mut report = match execute_checkout_cancellable(
             &request.catalog_name,
             &local_catalog_dir,
             &nas_target,
@@ -217,27 +269,60 @@ pub async fn checkout_catalog(
             |ev| {
                 let _ = on_progress.send(ev);
             },
-        );
-
-        match &result {
-            Ok(rep) => {
-                tracing::info!(
-                    operation_id = %op_id,
-                    catalog = %rep.catalog_name,
-                    lease_id = %rep.lease.lease_id,
-                    smart_previews_extracted = rep.smart_previews_extracted,
-                    "Catalog checkout completed"
-                );
-                crate::core::scanner::clear_dir_size_cache();
-            }
+        ) {
+            Ok(rep) => rep,
             Err(e) if e == OPERATION_CANCELLED => {
                 tracing::warn!(operation_id = %op_id, catalog = %request.catalog_name, "Catalog checkout cancelled by user");
+                return Err(e);
             }
             Err(e) => {
                 tracing::error!(operation_id = %op_id, catalog = %request.catalog_name, error = %e, "Catalog checkout failed");
+                return Err(e);
+            }
+        };
+
+        if !request.stage_folders.is_empty() {
+            let stage_res = stage_catalog_media_cancellable(
+                Path::new(&local_catalog_dir),
+                &request.catalog_name,
+                &nas_photo_root,
+                &ssd_photo_root,
+                &request.stage_folders,
+                settings.media_transfer_workers,
+                request.verify_blake3,
+                true,
+                &cancel_flag,
+                |ev| {
+                    let _ = on_progress.send(ev);
+                },
+            );
+            match stage_res {
+                Ok(stage_rep) => {
+                    report.media_stage_report = Some(stage_rep);
+                }
+                Err(e) => {
+                    let msg = format!(
+                        "Catalog was checked out, but Travel RAW staging did not complete: {}. You can retry from the Travel RAWs button.",
+                        e
+                    );
+                    report.warning = Some(match report.warning {
+                        Some(w) => format!("{} {}", w, msg),
+                        None => msg,
+                    });
+                }
             }
         }
-        result
+
+        tracing::info!(
+            operation_id = %op_id,
+            catalog = %report.catalog_name,
+            lease_id = %report.lease.lease_id,
+            smart_previews_extracted = report.smart_previews_extracted,
+            media_staged = report.media_stage_report.is_some(),
+            "Catalog checkout completed"
+        );
+        crate::core::scanner::clear_dir_size_cache();
+        Ok(report)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -279,7 +364,36 @@ pub async fn checkin_catalog(
 
     tokio::task::spawn_blocking(move || {
         let _op_guard = op_guard;
-        let report = match execute_checkin_cancellable(
+        let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
+        let ssd_photo_root = normalize_windows_path(
+            request
+                .ssd_photo_root_override
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&settings.travel_ssd_photo_root),
+        );
+
+        let media_return_report = if request.sync_raws_to_nas {
+            let ret_rep = sync_catalog_media_to_nas_cancellable(
+                Path::new(&request.catalog_dir),
+                &request.catalog_name,
+                &nas_photo_root,
+                &ssd_photo_root,
+                settings.media_transfer_workers,
+                request.verify_blake3,
+                true,
+                &cancel_flag,
+                |ev| {
+                    let _ = on_progress.send(ev);
+                },
+            )?;
+            Some(ret_rep)
+        } else {
+            None
+        };
+
+        let mut report = match execute_checkin_cancellable(
             &request.catalog_dir,
             &request.catalog_name,
             &nas_target,
@@ -311,6 +425,27 @@ pub async fn checkin_catalog(
                 return Err(e);
             }
         };
+
+        report.media_return_report = media_return_report;
+
+        if !nas_photo_root.is_empty() || !ssd_photo_root.is_empty() {
+            let lrcat = Path::new(&request.catalog_dir)
+                .join(format!("{}.lrcat", report.catalog_name));
+            let nas_catalog_dir = Path::new(&nas_target).join(&report.catalog_name);
+            if let Err(e) = write_nas_media_manifest(
+                &report.catalog_name,
+                &lrcat,
+                &nas_catalog_dir,
+                &nas_photo_root,
+                &ssd_photo_root,
+            ) {
+                tracing::warn!(
+                    catalog = %report.catalog_name,
+                    error = %e,
+                    "Failed to write NAS media_manifest.json after check-in"
+                );
+            }
+        }
 
         crate::core::scanner::clear_dir_size_cache();
 

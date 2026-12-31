@@ -5,6 +5,7 @@ pub mod models;
 use commands::backup_commands::*;
 use commands::catalog_commands::*;
 use commands::checkout_commands::*;
+use commands::media_commands::*;
 use commands::presets_commands::*;
 use core::progress::OperationRegistry;
 use tauri::Manager;
@@ -62,6 +63,9 @@ pub fn run() {
             pull_global_presets,
             list_presets_rollbacks,
             restore_presets_rollback,
+            inspect_catalog_media,
+            stage_catalog_media,
+            sync_catalog_media_to_nas,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

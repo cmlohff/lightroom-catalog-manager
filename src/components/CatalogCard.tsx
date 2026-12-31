@@ -30,6 +30,7 @@ interface CatalogCardProps {
   disabled: boolean;
   nasReachable: boolean;
   nasTargetPath?: string;
+  hasPhotoRootsConfigured?: boolean;
   onSnapshot: (catalog: CatalogInfo) => void;
   onRestore: (catalog: CatalogInfo) => void;
   onViewBackups: (catalog: CatalogInfo) => void;
@@ -37,6 +38,7 @@ interface CatalogCardProps {
   onCheckin: (catalog: CatalogInfo) => void;
   onPullCheckin: (catalog: CatalogInfo) => void;
   onForceRelease: (catalog: CatalogInfo) => void;
+  onTravelMedia?: (catalog: CatalogInfo) => void;
 }
 
 export const CatalogCard: React.FC<CatalogCardProps> = ({
@@ -44,6 +46,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
   disabled,
   nasReachable,
   nasTargetPath,
+  hasPhotoRootsConfigured = false,
   onSnapshot,
   onRestore,
   onViewBackups,
@@ -51,6 +54,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
   onCheckin,
   onPullCheckin,
   onForceRelease,
+  onTravelMedia,
 }) => {
   const formatShortDate = (iso: string) => {
     const d = new Date(iso);
@@ -415,6 +419,27 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 <Archive className="size-4" strokeWidth={1.75} />
                 Travel
               </Button>
+              {hasPhotoRootsConfigured && onTravelMedia && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => onTravelMedia(catalog)}
+                      disabled={disabled || catalog.is_locked}
+                      aria-label="Travel RAWs"
+                    >
+                      <HardDrive className="size-4" strokeWidth={1.75} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    {catalog.is_locked
+                      ? "Close Lightroom before syncing or remapping RAWs"
+                      : "Travel RAWs: Stage to SSD or Sync & Remap to NAS"}
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </div>
 
             <Button
@@ -463,6 +488,27 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
                 <RotateCcw className="size-4" strokeWidth={1.75} />
                 Restore
               </Button>
+              {hasPhotoRootsConfigured && !catalog.is_nas_only && onTravelMedia && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => onTravelMedia(catalog)}
+                      disabled={disabled || catalog.is_locked}
+                      aria-label="Travel RAWs"
+                    >
+                      <HardDrive className="size-4" strokeWidth={1.75} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    {catalog.is_locked
+                      ? "Close Lightroom before syncing or remapping RAWs"
+                      : "Travel RAWs: Stage to SSD or Sync & Remap to NAS"}
+                  </TooltipContent>
+                </Tooltip>
+              )}
               {status.state === "Available" && (
                 <Tooltip>
                   <TooltipTrigger asChild>

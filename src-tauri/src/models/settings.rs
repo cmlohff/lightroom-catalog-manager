@@ -32,6 +32,14 @@ pub fn default_presets_retention_count() -> usize {
     5
 }
 
+pub fn default_media_transfer_workers() -> u32 {
+    4
+}
+
+pub fn clamp_media_transfer_workers(workers: u32) -> u32 {
+    workers.clamp(1, 8)
+}
+
 pub fn default_theme_preset() -> String {
     "darkroom".to_string()
 }
@@ -82,6 +90,12 @@ pub struct AppSettings {
     pub backup_machine_preferences: bool,
     #[serde(default = "default_presets_retention_count")]
     pub presets_retention_count: usize,
+    #[serde(default)]
+    pub nas_photo_root: String,
+    #[serde(default)]
+    pub travel_ssd_photo_root: String,
+    #[serde(default = "default_media_transfer_workers")]
+    pub media_transfer_workers: u32,
 }
 
 impl Default for AppSettings {
@@ -100,6 +114,9 @@ impl Default for AppSettings {
             sync_presets_include_modules: false,
             backup_machine_preferences: default_backup_machine_preferences(),
             presets_retention_count: default_presets_retention_count(),
+            nas_photo_root: String::new(),
+            travel_ssd_photo_root: String::new(),
+            media_transfer_workers: default_media_transfer_workers(),
         }
     }
 }

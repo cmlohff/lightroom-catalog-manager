@@ -18,6 +18,7 @@ interface CatalogGridProps {
   nasReachable: boolean;
   scanRoot: string;
   nasTargetPath?: string;
+  hasPhotoRootsConfigured?: boolean;
   onSnapshot: (catalog: CatalogInfo) => void;
   onRestore: (catalog: CatalogInfo) => void;
   onViewBackups: (catalog: CatalogInfo) => void;
@@ -25,6 +26,7 @@ interface CatalogGridProps {
   onCheckin: (catalog: CatalogInfo) => void;
   onPullCheckin: (catalog: CatalogInfo) => void;
   onForceRelease: (catalog: CatalogInfo) => void;
+  onTravelMedia?: (catalog: CatalogInfo) => void;
   onOpenSettings: () => void;
 }
 
@@ -37,6 +39,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
   nasReachable,
   scanRoot,
   nasTargetPath,
+  hasPhotoRootsConfigured = false,
   onSnapshot,
   onRestore,
   onViewBackups,
@@ -44,6 +47,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
   onCheckin,
   onPullCheckin,
   onForceRelease,
+  onTravelMedia,
   onOpenSettings,
 }) => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -243,6 +247,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
               disabled={lightroomRunning}
               nasReachable={nasReachable}
               nasTargetPath={nasTargetPath}
+              hasPhotoRootsConfigured={hasPhotoRootsConfigured}
               onSnapshot={onSnapshot}
               onRestore={onRestore}
               onViewBackups={onViewBackups}
@@ -250,6 +255,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
               onCheckin={onCheckin}
               onPullCheckin={onPullCheckin}
               onForceRelease={onForceRelease}
+              onTravelMedia={onTravelMedia}
             />
           ))}
         </div>

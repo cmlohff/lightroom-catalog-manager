@@ -254,6 +254,7 @@ where
         lease,
         restore_report,
         smart_previews_extracted,
+        media_stage_report: None,
         warning,
     })
 }
@@ -433,6 +434,7 @@ where
         catalog_name: catalog_name.to_string(),
         snapshot_report,
         last_checkin,
+        media_return_report: None,
     })
 }
 

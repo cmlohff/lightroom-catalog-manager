@@ -1,4 +1,5 @@
 use super::catalog::{RestoreReport, SnapshotReport};
+use super::media::{ReturnMediaReport, StageMediaReport};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -99,6 +100,13 @@ pub struct CheckoutRequest {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub note: Option<String>,
+    #[serde(default)]
+    pub stage_folders: Vec<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ssd_photo_root_override: Option<String>,
+    #[serde(default)]
+    pub verify_blake3: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -108,6 +116,9 @@ pub struct CheckoutReport {
     pub lease: CheckoutLease,
     pub restore_report: RestoreReport,
     pub smart_previews_extracted: bool,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub media_stage_report: Option<StageMediaReport>,
     #[ts(optional = nullable)]
     pub warning: Option<String>,
 }
@@ -128,6 +139,13 @@ pub struct CheckinRequest {
     pub catalog_name: String,
     #[serde(default)]
     pub force_overwrite: bool,
+    #[serde(default)]
+    pub sync_raws_to_nas: bool,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub ssd_photo_root_override: Option<String>,
+    #[serde(default)]
+    pub verify_blake3: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -135,6 +153,9 @@ pub struct CheckinReport {
     pub catalog_name: String,
     pub snapshot_report: SnapshotReport,
     pub last_checkin: LastCheckin,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub media_return_report: Option<ReturnMediaReport>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
