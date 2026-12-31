@@ -26,11 +26,11 @@ Whenever application code changes (Rust backend or React frontend) are completed
 
 ## Verification & Codebase Invariants
 
-Before publishing a release, verify all checks pass with zero errors/warnings (`scripts/publish.mjs` runs `npm.cmd run verify` automatically once configured, and fails fast if the Git working tree is dirty unless `--allow-dirty` is passed):
-- Backend tests: `cargo test --manifest-path src-tauri/Cargo.toml`
-- Frontend typecheck: `npm.cmd run typecheck`
-- Frontend tests: `npm.cmd test`
-- Frontend build: `npm.cmd run build:frontend`
+Before publishing a release, run the unified verification gate and confirm it passes with zero errors/warnings (`scripts/publish.mjs` invokes this automatically and fails fast if the Git working tree is dirty unless `--allow-dirty` is passed):
+```powershell
+npm.cmd run verify
+```
+`verify.mjs` runs `tsc --noEmit`, Biome lint/format, Vitest, `cargo test` (including `ts-rs` DTO drift & registration checks), `cargo clippy --all-targets -- -D warnings`, and static hygiene/budget checks. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the living architecture reference.
 
 ### Guardrails
 1. **No Hardcoded Personal Paths:** Do not hardcode machine-specific paths (e.g., `C:\Users\cmloh\...`, `C:\Lightroom Catalogs`, `Z:\Photos\...`) in application code, defaults, or `scripts/publish.*`. Pass the Google Drive release path via `--out` or `LCM_PUBLISH_DIR` at publish time.

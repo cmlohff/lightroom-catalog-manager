@@ -85,6 +85,7 @@ const manifestPaths = [
   path.join(projectRoot, "package-lock.json"),
   path.join(projectRoot, "src-tauri", "tauri.conf.json"),
   path.join(projectRoot, "src-tauri", "Cargo.toml"),
+  path.join(projectRoot, "src-tauri", "Cargo.lock"),
 ];
 
 function snapshotManifests() {

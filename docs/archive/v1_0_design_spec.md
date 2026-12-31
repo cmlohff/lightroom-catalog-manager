@@ -1,7 +1,7 @@
 # Lightroom Catalog Manager
 
 > [!NOTE]
-> **Historical v1.0 Spec — Superseded in Phases 2–5:** This document captures the original v1.0 architecture and review baseline. Subsequent phases intentionally expanded scope beyond original **NG-1** (multi-machine Check-Out/Check-In catalog lease coordination & global presets 3-way sync in Phases 2 and 5) and **NG-4** (opt-in Smart Previews travel bundling in Phase 2). Treat the source code and `README.md` as the current source of truth.
+> **Historical v1.0 Spec — Superseded in Phases 2–6 (v1.2–v1.8):** This document captures the original v1.0 architecture and review baseline. Subsequent releases intentionally expanded scope beyond original **NG-1** (multi-machine Check-Out/Check-In & global presets 3-way sync), **NG-2** (Travel RAW Sync & root path remapping in v1.8.0), **NG-4** (opt-in Smart Previews travel bundling), and **NG-5** (transactional `.lrcat` `AgLibraryRootFolder` remapping in v1.8.0). Only **NG-3** (no background daemon) remains enforced. Treat `docs/ARCHITECTURE.md`, `README.md`, and the source code as the current source of truth.
 
 *   **Author:** Christopher Lohff
 *   **Status:** Approved

@@ -17,7 +17,8 @@ An on-demand desktop companion built with **Tauri v2**, **Rust**, and **React 19
 * **Surgical In-Place Quarantine Restoration:** Restoring a backup renames *only* the live database files (`.lrcat` and `.lrcat-data`, plus WAL/SHM journals) in place to `*.quarantined_<timestamp>`. Existing `Previews.lrdata` caches remain untouched.
 * **Multi-Machine Check-Out / Check-In & Travel Smart Previews:** Atomic NAS lease coordination between desktop and laptop, divergence conflict detection, optional Smart Previews travel bundling, pull check-in, and force-release recovery.
 * **Global Presets Backup & 3-Way Sync:** Allowlisted CameraRaw/Lightroom presets diffing, push/pull merge with conflict sibling preservation, machine preference backups, and local rollback archives.
-* **Deterministic Filename Retention:** Pruning parses creation timestamps directly from deterministic archive filenames (`<CatalogName>_backup_YYYY-MM-DD_HHMMSS.tar.zst`), avoiding network round-trip overhead across SMB.
+* **Travel RAW Sync & `.lrcat` Root Path Remapping:** Inspect `.lrcat` folder references, stage selected RAW shoot folders from NAS → external SSD (with optional "Copy RAWs only" pre-stage toggle and optional BLAKE3 verification), sync new/updated RAWs & `.xmp` sidecars back to NAS, and atomically remap `AgLibraryRootFolder` paths inside a `BEGIN IMMEDIATE` transaction with pre-remap backup and integrity verification.
+* **Deterministic Filename Retention:** Parsing creation timestamps directly from deterministic archive filenames (`<CatalogName>_backup_YYYY-MM-DD_HHMMSS.tar.zst`), avoiding network round-trip overhead across SMB.
 * **Curated `lohff-ui-kit` Themes:** Multiple dark/light themes (`darkroom`, `charcoal`, `antigravity`, `neutral`) with live preview, native window chrome sync, and `script-src 'self'` CSP compliance.
 
 ---
@@ -31,16 +32,18 @@ lightroom-catalog-manager/
 │   ├── publish.ps1                  # Thin PowerShell wrapper around publish.mjs
 │   └── verify.mjs                   # Unified tsc + Biome + Vitest + Cargo verify gate
 ├── .github/workflows/
-│   └── frontend-ci.yml              # Lightweight Ubuntu frontend CI
+│   ├── frontend-ci.yml              # Ubuntu frontend CI (tsc, Biome, Vitest)
+│   └── rust-ci.yml                  # Windows Rust CI (cargo test, ts-rs drift, clippy)
 ├── src-tauri/                       # Rust Backend (Tauri v2)
 │   ├── capabilities/default.json    # Window permission configuration
 │   ├── rustfmt.toml                 # Rust formatting defaults
-│   ├── vendor/lohff-ui-kit/         # Vendored zero-dep Rust theme tokens crate
+│   ├── vendor/lohff-ui-kit/         # Vendored zero-dep Rust theme tokens crate (see VENDOR.md)
 │   ├── src/
 │   │   ├── commands/                # Tauri IPC endpoints
 │   │   │   ├── backup_commands.rs   # Snapshot, push, restore, retention, quarantine
 │   │   │   ├── catalog_commands.rs  # Scanning, env checks, settings, theme, logs
 │   │   │   ├── checkout_commands.rs # Travel bundle, check-out/in, lease IPC
+│   │   │   ├── media_commands.rs    # Travel RAW inspect, stage, return sync IPC
 │   │   │   └── presets_commands.rs  # Global presets sync & rollback IPC
 │   │   ├── core/                    # Core engines & utilities
 │   │   │   ├── archiver.rs          # Streaming tar.zst snapshot & NAS replication
@@ -49,6 +52,7 @@ lightroom-catalog-manager/
 │   │   │   ├── integrity.rs         # SQLite PRAGMA check, VACUUM INTO & RocksDB check
 │   │   │   ├── io_utils.rs          # Shared HashingWriter, atomic writes & BLAKE3 helpers
 │   │   │   ├── logging.rs           # Rotating tracing-appender logs
+│   │   │   ├── media/               # .lrcat media inspector, transfer pool, remap & workflows
 │   │   │   ├── platform.rs          # Isolated Win32 FFI (MoveFileExW, GetDiskFreeSpaceExW)
 │   │   │   ├── presets/             # Allowlist, archive, 3-way diff, sync & rollback
 │   │   │   ├── process.rs           # Adobe process & .lrcat.lock detector
@@ -76,7 +80,8 @@ lightroom-catalog-manager/
 │   │   ├── CheckoutModal.tsx
 │   │   ├── CheckinModal.tsx
 │   │   ├── PullCheckinModal.tsx
-│   │   └── ForceReleaseModal.tsx
+│   │   ├── ForceReleaseModal.tsx
+│   │   └── TravelMediaModal.tsx
 │   ├── hooks/                       # Shared hooks (useCancellableOperation)
 │   ├── lib/                         # Theme, error formatting & utility helpers
 │   ├── services/ipc.ts              # Type-safe Tauri IPC wrapper
@@ -90,8 +95,8 @@ lightroom-catalog-manager/
 │   ├── App.tsx
 │   └── main.tsx
 ├── docs/
-│   ├── archive/                     # Historical v1.0 requirements & Goldfish reviews
-│   └── designs/                     # Historical v1.0 design spec & sitemap
+│   ├── ARCHITECTURE.md              # Living architecture reference, state files & invariants
+│   └── archive/                     # Historical v1.0 design spec, requirements & Goldfish reviews
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
@@ -103,7 +108,7 @@ lightroom-catalog-manager/
 ## Development, Testing & Release
 
 ### Prerequisites
-* **Node.js:** v20+ (tested on v26+)
+* **Node.js:** v20+ (CI runs on v24; tested locally through v26+)
 * **Rust:** 1.80+ (tested on 1.99+)
 * **C++ Build Tools:** Visual Studio Build Tools with MSVC on Windows
 

@@ -133,7 +133,11 @@ where
                     if cancel_flag.load(Ordering::Relaxed) {
                         break;
                     }
-                    if first_error_ref.lock().unwrap().is_some() {
+                    if first_error_ref
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .is_some()
+                    {
                         break;
                     }
                     let idx = next_idx_ref.fetch_add(1, Ordering::Relaxed);
@@ -179,7 +183,9 @@ where
                             files_copied_ref.fetch_add(1, Ordering::Relaxed);
                         }
                         Err(e) => {
-                            let mut err_guard = first_error_ref.lock().unwrap();
+                            let mut err_guard = first_error_ref
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
                             if err_guard.is_none() {
                                 *err_guard = Some(e);
                             }
@@ -195,7 +201,10 @@ where
         return Err(OPERATION_CANCELLED.to_string());
     }
 
-    if let Some(err) = first_error.into_inner().unwrap() {
+    if let Some(err) = first_error
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    {
         return Err(err);
     }
 
