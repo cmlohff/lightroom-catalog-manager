@@ -370,3 +370,83 @@ fn test_mixed_root_collision_merge_in_remap() {
     assert_eq!(folder_count, 2);
     assert_eq!(file_count, 3);
 }
+
+#[test]
+fn test_multi_root_duplicate_raw_name_case_insensitive_remap_and_backup() {
+    let tmp = TempDir::new().unwrap();
+    let catalog_dir = tmp.path().join("MultiRootCat");
+    fs::create_dir_all(&catalog_dir).unwrap();
+    let lrcat_path = catalog_dir.join("MultiRoot.lrcat");
+
+    // Simulate real-world Lightroom behavior: multiple AgLibraryRootFolder rows,
+    // all named "raw" with empty pathFromRoot, and inconsistent drive-letter/path casing.
+    {
+        let conn = create_synthetic_lrcat(&lrcat_path);
+        add_root_folder_file(
+            &conn,
+            1,
+            "z:/photos/2026/2026-01-01_ShootA/raw/",
+            10,
+            "",
+            &[(101, "A_001", "NEF", "xmp")],
+        );
+        add_root_folder_file(
+            &conn,
+            2,
+            "Z:/Photos/2026/2026-02-02_ShootB/raw/",
+            20,
+            "",
+            &[(201, "B_001", "NEF", "")],
+        );
+        add_root_folder_file(
+            &conn,
+            3,
+            "C:/OtherDrive/Archive/raw/",
+            30,
+            "",
+            &[(301, "C_001", "NEF", "")],
+        );
+    }
+
+    let rep = remap_catalog_roots(
+        &catalog_dir,
+        "MultiRoot",
+        &lrcat_path,
+        "Z:\\Photos",
+        "E:\\TravelPhotos",
+        None,
+        false,
+    )
+    .expect("case-insensitive multi-root remap should succeed");
+
+    assert_eq!(rep.roots_remapped, 2);
+    assert_eq!(rep.roots_merged, 0);
+    let backup_path = rep
+        .pre_remap_backup_path
+        .as_deref()
+        .expect("pre-remap safety backup path must be returned");
+    assert!(
+        std::path::Path::new(backup_path).exists(),
+        "pre-remap safety backup must be created"
+    );
+    verify_database_integrity(&lrcat_path).expect("integrity ok after multi-root remap");
+
+    let conn = Connection::open(&lrcat_path).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT absolutePath FROM AgLibraryRootFolder ORDER BY id_local ASC")
+        .unwrap();
+    let paths: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+
+    assert_eq!(
+        paths,
+        vec![
+            "E:/TravelPhotos/2026/2026-01-01_ShootA/raw/",
+            "E:/TravelPhotos/2026/2026-02-02_ShootB/raw/",
+            "C:/OtherDrive/Archive/raw/",
+        ]
+    );
+}

@@ -188,3 +188,70 @@ fn test_ts_bindings_are_in_sync() {
         drifted.join("\n  - ")
     );
 }
+
+#[test]
+fn test_all_ts_derived_models_are_registered() {
+    let models_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("models");
+    let cfg = Config::default();
+    let registered: std::collections::HashSet<String> = export_entries(&cfg)
+        .into_iter()
+        .filter_map(|(file, _)| file.strip_suffix(".ts").map(String::from))
+        .collect();
+
+    let mut missing = Vec::new();
+    for entry in fs::read_dir(&models_dir).expect("read src/models") {
+        let path = entry.expect("model entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let content = fs::read_to_string(&path).expect("read model source");
+        let lines: Vec<&str> = content.lines().collect();
+        let mut pending_ts_derive = false;
+
+        for line in lines {
+            let trimmed = line.trim();
+            if trimmed.starts_with("#[derive(") && trimmed.contains("TS") {
+                // Match standalone `TS` token inside derive(...)
+                let has_ts_token = trimmed
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|tok| tok == "TS");
+                if has_ts_token {
+                    pending_ts_derive = true;
+                }
+            } else if pending_ts_derive
+                && (trimmed.starts_with("pub struct ") || trimmed.starts_with("pub enum "))
+            {
+                let rest = trimmed
+                    .strip_prefix("pub struct ")
+                    .or_else(|| trimmed.strip_prefix("pub enum "))
+                    .unwrap_or("");
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                if !name.is_empty() && !registered.contains(&name) {
+                    missing.push(format!(
+                        "{} (in {})",
+                        name,
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    ));
+                }
+                pending_ts_derive = false;
+            } else if pending_ts_derive
+                && !trimmed.starts_with("#[")
+                && !trimmed.starts_with("//")
+                && !trimmed.is_empty()
+            {
+                pending_ts_derive = false;
+            }
+        }
+    }
+
+    assert!(
+        missing.is_empty(),
+        "Found #[derive(TS)] model(s) not registered in ts_bindings_tests.rs export_entries():\n  - {}",
+        missing.join("\n  - ")
+    );
+}
