@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, Ban, CloudDownload, Loader2 } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCancellableOperation } from "../../hooks/useCancellableOperation";
 import { formatIpcError } from "../../lib/errors";
 import { api } from "../../services/ipc";
@@ -80,6 +80,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const {
     running,
     cancelling,
+    setCancelling,
     cancelled,
     progress,
     error,
@@ -87,9 +88,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     run,
     cancel: handleCancelOperation,
   } = op;
+  const pullPresetsTouchedRef = useRef(false);
 
   useEffect(() => {
     if (!catalog) return;
+    let stale = false;
+    pullPresetsTouchedRef.current = false;
     setIncludeSmartPreviews(catalog.nas_smart_previews_available);
     setPresetsPullReport(null);
     setPresetsWarning(null);
@@ -97,15 +101,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     api
       .getCatalogBackups(catalog.catalog_dir, catalog.catalog_name)
       .then((list) => {
-        const nasOnly = list.filter((b) => b.is_nas);
-        setLatestNasBackup(nasOnly[0] ?? null);
+        if (!stale) {
+          const nasOnly = list.filter((b) => b.is_nas);
+          setLatestNasBackup(nasOnly[0] ?? null);
+        }
       })
-      .catch(() => setLatestNasBackup(null))
-      .finally(() => setLoadingMeta(false));
+      .catch(() => {
+        if (!stale) setLatestNasBackup(null);
+      })
+      .finally(() => {
+        if (!stale) setLoadingMeta(false);
+      });
+    return () => {
+      stale = true;
+    };
   }, [catalog]);
 
   useEffect(() => {
-    if (!catalog) return;
+    if (!catalog || pullPresetsTouchedRef.current) return;
     setPullPresets(hasNasPresets && !photoshopRunning);
   }, [catalog, hasNasPresets, photoshopRunning]);
 
@@ -115,6 +128,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setSelectedStageFolders(new Set());
       return;
     }
+    let stale = false;
     setSsdRootOverride(defaultSsdPhotoRoot);
     setSelectedStageFolders(new Set());
     setLoadingMedia(true);
@@ -125,9 +139,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         is_nas_only: catalog.is_nas_only,
         ssd_photo_root_override: defaultSsdPhotoRoot.trim() || undefined,
       })
-      .then((res) => setMediaSummary(res))
-      .catch(() => setMediaSummary(null))
-      .finally(() => setLoadingMedia(false));
+      .then((res) => {
+        if (!stale) setMediaSummary(res);
+      })
+      .catch(() => {
+        if (!stale) setMediaSummary(null);
+      })
+      .finally(() => {
+        if (!stale) setLoadingMedia(false);
+      });
+    return () => {
+      stale = true;
+    };
   }, [catalog, hasPhotoRootsConfigured, defaultSsdPhotoRoot]);
 
   const stageableNasFolders = useMemo(
@@ -189,6 +212,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           try {
             const presetsOpId = crypto.randomUUID();
             operationIdRef.current = presetsOpId;
+            setCancelling(false);
             const pRes = await api.pullGlobalPresets(presetsOpId, false, onProgress);
             setPresetsPullReport(pRes);
           } catch (pErr: unknown) {
@@ -293,7 +317,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 onSsdRootOverrideChange={setSsdRootOverride}
                 onBrowseSsdOverride={() => void handleBrowseSsdOverride()}
                 onVerifyBlake3Change={setVerifyBlake3}
-                onPullPresetsChange={setPullPresets}
+                onPullPresetsChange={(checked) => {
+                  pullPresetsTouchedRef.current = true;
+                  setPullPresets(checked);
+                }}
               />
 
               {running && (

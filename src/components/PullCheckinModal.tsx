@@ -30,7 +30,10 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
   onSuccess,
 }) => {
   const [report, setReport] = useState<PullCheckinReport | null>(null);
-  const { running, progress, error, run } = useCancellableOperation({ onRunningChange });
+  const { running, cancelling, cancelled, progress, error, run, cancel } = useCancellableOperation({
+    onRunningChange,
+    isCancelBlocked: (ev) => ev?.phase === "Promoting",
+  });
 
   if (!catalog) return null;
 
@@ -177,17 +180,32 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
               </AlertDescription>
             </Alert>
           )}
+
+          {cancelled && (
+            <Alert variant="warning">
+              <AlertTriangle className="size-4" strokeWidth={1.75} />
+              <AlertTitle className="text-sm font-semibold">Pull Cancelled</AlertTitle>
+              <AlertDescription className="text-xs">
+                The pull operation was aborted cleanly. Your local catalog remains unchanged.
+              </AlertDescription>
+            </Alert>
+          )}
         </div>
 
         <DialogFooter className="border-t border-border bg-muted/40 px-6 py-3.5">
-          {report || error ? (
+          {report || error || cancelled ? (
             <Button variant="outline" className="h-9" onClick={onClose}>
               Done
             </Button>
           ) : (
             <>
-              <Button variant="outline" className="h-9" onClick={onClose} disabled={running}>
-                Cancel
+              <Button
+                variant="outline"
+                className="h-9"
+                onClick={running ? () => void cancel() : onClose}
+                disabled={cancelling || (running && progress?.phase === "Promoting")}
+              >
+                {running ? (cancelling ? "Cancelling..." : "Cancel Pull") : "Cancel"}
               </Button>
               <Button className="h-9" onClick={handlePull} disabled={running}>
                 {running ? (

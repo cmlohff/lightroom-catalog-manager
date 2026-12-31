@@ -31,3 +31,6 @@ jobs:
 
       - name: Run Clippy (-D warnings)
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Static hygiene & guardrail checks
+        run: node scripts/verify.mjs --static-only

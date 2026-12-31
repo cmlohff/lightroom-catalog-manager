@@ -16,8 +16,18 @@ pub fn read_nas_lease(nas_catalog_dir: &Path) -> Result<Option<CheckoutLease>, S
     }
     let content = fs::read_to_string(&path)
         .map_err(|e| format!("Failed to read NAS checkout lease {:?}: {}", path, e))?;
-    let lease: CheckoutLease = serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse NAS checkout lease {:?}: {}", path, e))?;
+    if content.trim().is_empty() {
+        return Err(format!(
+            "NAS checkout lease {:?} is empty/corrupted (likely from an interrupted checkout). Use Force Release to clear it.",
+            path
+        ));
+    }
+    let lease: CheckoutLease = serde_json::from_str(&content).map_err(|e| {
+        format!(
+            "Failed to parse NAS checkout lease {:?} ({}). Use Force Release if the lease was corrupted.",
+            path, e
+        )
+    })?;
     Ok(Some(lease))
 }
 
@@ -83,13 +93,9 @@ pub fn find_latest_nas_backup(
     let mut backups: Vec<(NaiveDateTime, PathBuf, String)> = Vec::new();
     for entry in fs::read_dir(nas_catalog_dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        if path.is_file() {
-            if let Some(fname) = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .map(|s| s.to_string())
-            {
+        if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            let path = entry.path();
+            if let Some(fname) = entry.file_name().to_str().map(|s| s.to_string()) {
                 if matches_catalog_backup_filename(&fname, catalog_stem) {
                     if let Some(dt) = parse_backup_timestamp(&fname) {
                         backups.push((dt, path, fname));
@@ -118,9 +124,8 @@ pub fn find_newer_nas_backups(
 
     for entry in fs::read_dir(nas_catalog_dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        if path.is_file() {
-            if let Some(fname) = path.file_name().and_then(|s| s.to_str()) {
+        if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            if let Some(fname) = entry.file_name().to_str() {
                 if matches_catalog_backup_filename(fname, catalog_stem) {
                     if let Some(dt) = parse_backup_timestamp(fname) {
                         let is_newer = match base_dt {

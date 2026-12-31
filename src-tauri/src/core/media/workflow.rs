@@ -1,6 +1,6 @@
 use super::inspector::{
     build_catalog_media_summary, find_unreferenced_nas_files, read_catalog_folders_and_files,
-    read_nas_media_manifest,
+    read_nas_media_manifest, scan_dir_entries,
 };
 use super::remap::{remap_catalog_roots, RemapCatalogOptions};
 use super::transfer::{execute_parallel_transfer, TransferTask};
@@ -202,7 +202,7 @@ where
         .collect();
 
     let mut tasks = Vec::new();
-    let mut staged_root_ids: HashSet<i64> = HashSet::new();
+    let mut staged_folder_ids: HashSet<i64> = HashSet::new();
     let mut folders_staged = 0usize;
 
     for folder in &all_folders {
@@ -213,15 +213,19 @@ where
             continue;
         }
         folders_staged += 1;
-        staged_root_ids.insert(folder.root_id);
+        staged_folder_ids.insert(folder.folder_id);
 
         let src_dir = lr_path_to_os_path(&folder.full_lr_path);
         let dest_dir = join_root_and_relative(ssd_root_os, &folder.relative_path);
+        let src_entries = scan_dir_entries(&src_dir);
 
         for f in &folder.files {
             let src = src_dir.join(&f.filename);
             let dest = dest_dir.join(&f.filename);
-            let size = fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
+            let size = src_entries
+                .get(&f.filename.to_ascii_lowercase())
+                .map(|m| m.size)
+                .unwrap_or(0);
             tasks.push(TransferTask {
                 src,
                 dest,
@@ -273,11 +277,11 @@ where
             lrcat_path: &lrcat_path,
             from_root: nas_photo_root,
             to_root: ssd_photo_root,
-            only_root_ids: Some(&staged_root_ids),
+            only_folder_ids: Some(&staged_folder_ids),
             enforce_process_check,
         })?;
         (
-            remap_report.roots_remapped,
+            remap_report.roots_remapped + remap_report.roots_merged,
             remap_report.pre_remap_backup_path,
         )
     };
@@ -358,13 +362,15 @@ where
 
         let src_dir = lr_path_to_os_path(&folder.full_lr_path);
         let dest_dir = join_root_and_relative(nas_root_os, &folder.relative_path);
+        let src_entries = scan_dir_entries(&src_dir);
 
         let mut tracked_lower = HashSet::with_capacity(folder.files.len());
         for f in &folder.files {
-            tracked_lower.insert(f.filename.to_ascii_lowercase());
+            let lower = f.filename.to_ascii_lowercase();
+            let size = src_entries.get(&lower).map(|m| m.size).unwrap_or(0);
+            tracked_lower.insert(lower);
             let src = src_dir.join(&f.filename);
             let dest = dest_dir.join(&f.filename);
-            let size = fs::metadata(&src).map(|m| m.len()).unwrap_or(0);
             tasks.push(TransferTask {
                 src,
                 dest,
@@ -424,7 +430,7 @@ where
         lrcat_path: &lrcat_path,
         from_root: ssd_photo_root,
         to_root: nas_photo_root,
-        only_root_ids: None,
+        only_folder_ids: None,
         enforce_process_check,
     })?;
 

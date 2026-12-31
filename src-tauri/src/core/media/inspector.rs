@@ -17,15 +17,15 @@ use std::time::{Duration, SystemTime};
 pub const MEDIA_MANIFEST_FILENAME: &str = "media_manifest.json";
 
 #[derive(Debug, Clone)]
-struct DirFileMeta {
-    original_name: String,
-    size: u64,
-    modified: Option<SystemTime>,
+pub(super) struct DirFileMeta {
+    pub(super) original_name: String,
+    pub(super) size: u64,
+    pub(super) modified: Option<SystemTime>,
 }
 
 /// Lists a directory in a single OS/SMB pass (on Windows `FindNextFileW` returns size & mtime
 /// inline without extra per-file SMB round-trips).
-fn scan_dir_entries(dir: &Path) -> HashMap<String, DirFileMeta> {
+pub(super) fn scan_dir_entries(dir: &Path) -> HashMap<String, DirFileMeta> {
     let mut map = HashMap::new();
     let Ok(entries) = fs::read_dir(dir) else {
         return map;
@@ -55,7 +55,7 @@ fn scan_dir_entries(dir: &Path) -> HashMap<String, DirFileMeta> {
     map
 }
 
-fn is_dir_entry_up_to_date(
+pub(super) fn is_dir_entry_up_to_date(
     src: Option<&DirFileMeta>,
     dest: Option<&DirFileMeta>,
     is_sidecar: bool,

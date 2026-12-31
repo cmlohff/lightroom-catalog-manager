@@ -177,63 +177,96 @@ where
     // Guard the lease file so ANY failure below automatically rolls back (deletes) the NAS lease.
     let mut lease_guard = AutoCleanPath::file(lease_path.clone());
 
-    let lease_json = serde_json::to_string_pretty(&lease)
-        .map_err(|e| format!("Failed to serialize checkout lease: {}", e))?;
-    lease_file
-        .write_all(lease_json.as_bytes())
-        .and_then(|_| lease_file.flush())
-        .and_then(|_| lease_file.sync_all())
-        .map_err(|e| format!("Failed to write checkout lease to NAS: {}", e))?;
-    drop(lease_file);
+    let post_lease_res: Result<(crate::models::RestoreReport, bool, Option<String>), String> =
+        (|| {
+            let lease_json = serde_json::to_string_pretty(&lease)
+                .map_err(|e| format!("Failed to serialize checkout lease: {}", e))?;
+            lease_file
+                .write_all(lease_json.as_bytes())
+                .and_then(|_| lease_file.flush())
+                .and_then(|_| lease_file.sync_all())
+                .map_err(|e| format!("Failed to write checkout lease to NAS: {}", e))?;
+            drop(lease_file);
 
-    // Ensure local catalog directory exists (supports fresh laptop checkouts)
-    if !local_catalog_dir.exists() {
-        fs::create_dir_all(local_catalog_dir).map_err(|e| {
-            format!(
-                "Failed to create local catalog directory {:?}: {}",
-                local_catalog_dir, e
-            )
-        })?;
-    }
+            // Ensure local catalog directory exists (supports fresh laptop checkouts)
+            if !local_catalog_dir.exists() {
+                fs::create_dir_all(local_catalog_dir).map_err(|e| {
+                    format!(
+                        "Failed to create local catalog directory {:?}: {}",
+                        local_catalog_dir, e
+                    )
+                })?;
+            }
 
-    let restore_report = execute_restore_cancellable(
-        &latest_backup_path.to_string_lossy(),
-        local_catalog_dir_str,
-        Some(catalog_name),
-        enforce_process_check,
-        cancel_flag,
-        &progress_callback,
-    )?;
-
-    let mut smart_previews_extracted = false;
-    let mut warning = restore_report.warning.clone();
-
-    if include_smart_previews {
-        if nas_sp_path.is_file() {
-            extract_smart_previews_cancellable(
-                &nas_sp_path,
-                local_catalog_dir,
+            let restore_report = execute_restore_cancellable(
+                &latest_backup_path.to_string_lossy(),
+                local_catalog_dir_str,
+                Some(catalog_name),
+                enforce_process_check,
                 cancel_flag,
                 &progress_callback,
             )?;
-            smart_previews_extracted = true;
-        } else {
-            let msg = "No Smart Previews travel bundle was found on the NAS; catalog checked out without Smart Previews.".to_string();
-            warning = Some(match warning {
-                Some(w) => format!("{} {}", w, msg),
-                None => msg,
-            });
+
+            let mut smart_previews_extracted = false;
+            let mut warning = restore_report.warning.clone();
+
+            if include_smart_previews {
+                if nas_sp_path.is_file() {
+                    extract_smart_previews_cancellable(
+                        &nas_sp_path,
+                        local_catalog_dir,
+                        cancel_flag,
+                        &progress_callback,
+                    )?;
+                    smart_previews_extracted = true;
+                } else {
+                    let msg = "No Smart Previews travel bundle was found on the NAS; catalog checked out without Smart Previews.".to_string();
+                    warning = Some(match warning {
+                        Some(w) => format!("{} {}", w, msg),
+                        None => msg,
+                    });
+                }
+            }
+
+            let sync_state = LocalSyncState {
+                last_synced_backup_blake3: Some(base_backup_blake3),
+                last_synced_at: Some(now_rfc3339),
+                active_lease: Some(lease.clone()),
+            };
+            write_local_sync_state(local_catalog_dir, &sync_state)?;
+
+            Ok((restore_report, smart_previews_extracted, warning))
+        })();
+
+    let (restore_report, smart_previews_extracted, warning) = match post_lease_res {
+        Ok(res) => {
+            lease_guard.disarm();
+            res
         }
-    }
-
-    let sync_state = LocalSyncState {
-        last_synced_backup_blake3: Some(base_backup_blake3),
-        last_synced_at: Some(now_rfc3339),
-        active_lease: Some(lease.clone()),
+        Err(err) => {
+            lease_guard.disarm();
+            if let Err(rm_err) = fs::remove_file(&lease_path) {
+                if rm_err.kind() != std::io::ErrorKind::NotFound {
+                    tracing::error!(
+                        path = %lease_path.display(),
+                        error = %rm_err,
+                        "Failed to roll back NAS checkout lease after checkout error"
+                    );
+                    if err == crate::core::progress::OPERATION_CANCELLED {
+                        return Err(format!(
+                            "Checkout cancelled, but failed to remove NAS lease {:?} ({}). Use Force Release once the NAS is reachable.",
+                            lease_path, rm_err
+                        ));
+                    }
+                    return Err(format!(
+                        "{} (Additionally, failed to roll back NAS lease {:?}: {}. Use Force Release once the NAS is reachable.)",
+                        err, lease_path, rm_err
+                    ));
+                }
+            }
+            return Err(err);
+        }
     };
-    write_local_sync_state(local_catalog_dir, &sync_state)?;
-
-    lease_guard.disarm();
 
     progress_callback(ProgressEvent {
         phase: "Complete".to_string(),

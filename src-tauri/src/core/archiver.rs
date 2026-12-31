@@ -639,7 +639,9 @@ where
     }
 
     if has_lrcat_data && lrcat_data_path.is_dir() {
+        let mut expected_paths = std::collections::HashSet::with_capacity(initial_data_fingerprint.len());
         for (f_path, orig_len, orig_mod) in &initial_data_fingerprint {
+            expected_paths.insert(f_path.as_path());
             match fs::metadata(f_path) {
                 Ok(current_meta) => {
                     if current_meta.len() != *orig_len || current_meta.modified().ok() != *orig_mod {
@@ -655,6 +657,18 @@ where
                         f_path.file_name().unwrap_or_default()
                     ));
                 }
+            }
+        }
+        for entry in WalkDir::new(&lrcat_data_path)
+            .into_iter()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_type().is_file())
+        {
+            if !expected_paths.contains(entry.path()) {
+                return Err(format!(
+                    "New data file {:?} appeared in .lrcat-data during backup stream. Backup aborted to prevent corrupted data.",
+                    entry.file_name()
+                ));
             }
         }
     }

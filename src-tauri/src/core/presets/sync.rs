@@ -231,6 +231,14 @@ where
         files: local_files.clone(),
     };
 
+    let machine_prefs_backed_up = backup_machine_preferences(
+        appdata_root,
+        &nas_presets_dir,
+        settings,
+        cancel_flag,
+        &progress_cb,
+    )?;
+
     progress_cb(ProgressEvent {
         phase: "UpdatingManifest".to_string(),
         bytes_processed: compressed_bytes,
@@ -246,14 +254,6 @@ where
         settings.presets_retention_count,
         Some(&archive_filename),
     );
-
-    let machine_prefs_backed_up = backup_machine_preferences(
-        appdata_root,
-        &nas_presets_dir,
-        settings,
-        cancel_flag,
-        &progress_cb,
-    )?;
 
     let sync_state = LocalPresetsSyncState {
         last_synced_at: Some(updated_at.clone()),
@@ -471,51 +471,62 @@ where
     let mut conflict_files = Vec::new();
     let mut merged_base = prev_state.files;
 
-    for key in diff.new_on_nas.iter().chain(diff.modified_on_nas.iter()) {
-        let staged = resolve_staged_path(&staging_dir, key, include_modules)?;
-        if !staged.is_file() {
-            tracing::warn!(
-                key = %key,
-                archive = %manifest.archive_filename,
-                "Manifest entry missing from presets archive; skipping"
-            );
-            continue;
-        }
-        let target = resolve_allowlisted_local_path(appdata_root, key, include_modules)?;
-        atomic_copy_file(&staged, &target)?;
-        applied_count += 1;
-        if let Some(entry) = manifest.files.get(key) {
-            merged_base.insert(key.clone(), entry.clone());
-        }
-    }
-
-    for key in &diff.conflicts {
-        if let Some(nas_entry) = manifest.files.get(key) {
+    let merge_res: Result<(), String> = (|| {
+        for key in diff.new_on_nas.iter().chain(diff.modified_on_nas.iter()) {
             let staged = resolve_staged_path(&staging_dir, key, include_modules)?;
-            if staged.is_file() {
-                let sibling_key =
-                    conflict_sibling_key(key, Some(manifest.updated_by_name.as_str()));
-                let sibling_target =
-                    resolve_allowlisted_local_path(appdata_root, &sibling_key, include_modules)?;
-                atomic_copy_file(&staged, &sibling_target)?;
-                conflict_files.push(sibling_key);
+            if !staged.is_file() {
+                tracing::warn!(
+                    key = %key,
+                    archive = %manifest.archive_filename,
+                    "Manifest entry missing from presets archive; skipping"
+                );
+                continue;
             }
-            merged_base.insert(key.clone(), nas_entry.clone());
-        } else {
+            let target = resolve_allowlisted_local_path(appdata_root, key, include_modules)?;
+            atomic_copy_file(&staged, &target)?;
+            applied_count += 1;
+            if let Some(entry) = manifest.files.get(key) {
+                merged_base.insert(key.clone(), entry.clone());
+            }
+        }
+
+        for key in &diff.conflicts {
+            if let Some(nas_entry) = manifest.files.get(key) {
+                let staged = resolve_staged_path(&staging_dir, key, include_modules)?;
+                if staged.is_file() {
+                    let sibling_key =
+                        conflict_sibling_key(key, Some(manifest.updated_by_name.as_str()));
+                    let sibling_target =
+                        resolve_allowlisted_local_path(appdata_root, &sibling_key, include_modules)?;
+                    atomic_copy_file(&staged, &sibling_target)?;
+                    conflict_files.push(sibling_key);
+                }
+                merged_base.insert(key.clone(), nas_entry.clone());
+            } else {
+                merged_base.remove(key);
+            }
+        }
+
+        for key in &diff.deleted_on_nas {
+            if mode == PullMode::MirrorNas {
+                let target = resolve_allowlisted_local_path(appdata_root, key, include_modules)?;
+                if target.is_file() {
+                    fs::remove_file(&target)
+                        .map_err(|e| format!("Failed deleting {:?}: {}", target, e))?;
+                    deleted_count += 1;
+                }
+            }
             merged_base.remove(key);
         }
-    }
+        Ok(())
+    })();
 
-    for key in &diff.deleted_on_nas {
-        if mode == PullMode::MirrorNas {
-            let target = resolve_allowlisted_local_path(appdata_root, key, include_modules)?;
-            if target.is_file() {
-                fs::remove_file(&target)
-                    .map_err(|e| format!("Failed deleting {:?}: {}", target, e))?;
-                deleted_count += 1;
-            }
-        }
-        merged_base.remove(key);
+    if let Err(err) = merge_res {
+        return Err(format!(
+            "Presets merge failed mid-apply ({}). Your pre-pull local rollback archive is preserved at: {}",
+            err,
+            rollback_path.display()
+        ));
     }
 
     for (key, nas_entry) in &manifest.files {

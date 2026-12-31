@@ -1,9 +1,10 @@
-use std::fs;
-use std::path::PathBuf;
+use crate::core::io_utils::write_json_atomic;
 use crate::models::{
     clamp_media_transfer_workers, default_machine_name, normalize_theme_mode,
     normalize_theme_preset, AppSettings,
 };
+use std::fs;
+use std::path::PathBuf;
 
 pub fn get_config_path() -> PathBuf {
     if let Ok(appdata) = std::env::var("APPDATA") {
@@ -15,6 +16,65 @@ pub fn get_config_path() -> PathBuf {
     }
 }
 
+/// Normalizes and clamps `AppSettings` invariants in place. Returns `true` if any field changed.
+pub fn sanitize_settings(settings: &mut AppSettings) -> bool {
+    let mut mutated = false;
+    if settings.machine_id.trim().is_empty() {
+        settings.machine_id = uuid::Uuid::new_v4().to_string();
+        mutated = true;
+    }
+    if settings.machine_name.trim().is_empty() {
+        settings.machine_name = default_machine_name();
+        mutated = true;
+    }
+    let normalized_preset = normalize_theme_preset(&settings.theme_preset);
+    if settings.theme_preset != normalized_preset {
+        tracing::warn!(
+            invalid_preset = %settings.theme_preset,
+            fallback = normalized_preset,
+            "Unrecognized theme_preset in settings.json; normalizing"
+        );
+        settings.theme_preset = normalized_preset.to_string();
+        mutated = true;
+    }
+    let normalized_mode = normalize_theme_mode(&settings.theme_mode);
+    if settings.theme_mode != normalized_mode {
+        tracing::warn!(
+            invalid_mode = %settings.theme_mode,
+            fallback = normalized_mode,
+            "Unrecognized theme_mode in settings.json; normalizing"
+        );
+        settings.theme_mode = normalized_mode.to_string();
+        mutated = true;
+    }
+    let effective_dark = settings.theme_mode == "dark";
+    if settings.dark_mode != effective_dark {
+        settings.dark_mode = effective_dark;
+        mutated = true;
+    }
+    let clamped_workers = clamp_media_transfer_workers(settings.media_transfer_workers);
+    if settings.media_transfer_workers != clamped_workers {
+        settings.media_transfer_workers = clamped_workers;
+        mutated = true;
+    }
+    let clamped_retention = settings.retention_count.max(1);
+    if settings.retention_count != clamped_retention {
+        settings.retention_count = clamped_retention;
+        mutated = true;
+    }
+    let clamped_presets_retention = settings.presets_retention_count.max(1);
+    if settings.presets_retention_count != clamped_presets_retention {
+        settings.presets_retention_count = clamped_presets_retention;
+        mutated = true;
+    }
+    let clamped_zstd = settings.zstd_compression_level.clamp(1, 22);
+    if settings.zstd_compression_level != clamped_zstd {
+        settings.zstd_compression_level = clamped_zstd;
+        mutated = true;
+    }
+    mutated
+}
+
 pub fn load_settings() -> AppSettings {
     let path = get_config_path();
     if path.exists() {
@@ -24,14 +84,6 @@ pub fn load_settings() -> AppSettings {
                 match serde_json::from_str::<AppSettings>(&content) {
                     Ok(mut settings) => {
                         let mut mutated = false;
-                        if settings.machine_id.trim().is_empty() {
-                            settings.machine_id = uuid::Uuid::new_v4().to_string();
-                            mutated = true;
-                        }
-                        if settings.machine_name.trim().is_empty() {
-                            settings.machine_name = default_machine_name();
-                            mutated = true;
-                        }
                         let has_theme_mode = raw_value
                             .as_ref()
                             .and_then(|v| v.as_object())
@@ -45,35 +97,7 @@ pub fn load_settings() -> AppSettings {
                             };
                             mutated = true;
                         }
-                        let normalized_preset = normalize_theme_preset(&settings.theme_preset);
-                        if settings.theme_preset != normalized_preset {
-                            tracing::warn!(
-                                invalid_preset = %settings.theme_preset,
-                                fallback = normalized_preset,
-                                "Unrecognized theme_preset in settings.json; normalizing"
-                            );
-                            settings.theme_preset = normalized_preset.to_string();
-                            mutated = true;
-                        }
-                        let normalized_mode = normalize_theme_mode(&settings.theme_mode);
-                        if settings.theme_mode != normalized_mode {
-                            tracing::warn!(
-                                invalid_mode = %settings.theme_mode,
-                                fallback = normalized_mode,
-                                "Unrecognized theme_mode in settings.json; normalizing"
-                            );
-                            settings.theme_mode = normalized_mode.to_string();
-                            mutated = true;
-                        }
-                        let effective_dark = settings.theme_mode == "dark";
-                        if settings.dark_mode != effective_dark {
-                            settings.dark_mode = effective_dark;
-                            mutated = true;
-                        }
-                        let clamped_workers =
-                            clamp_media_transfer_workers(settings.media_transfer_workers);
-                        if settings.media_transfer_workers != clamped_workers {
-                            settings.media_transfer_workers = clamped_workers;
+                        if sanitize_settings(&mut settings) {
                             mutated = true;
                         }
                         if mutated {
@@ -91,20 +115,24 @@ pub fn load_settings() -> AppSettings {
                         return settings;
                     }
                     Err(e) => {
-                        tracing::warn!(
+                        // Do NOT overwrite settings.json on disk: preserving the file prevents
+                        // permanently wiping user paths and regenerating machine_id on transient corruption.
+                        tracing::error!(
                             path = %path.display(),
                             error = %e,
-                            "Failed to parse settings.json; falling back to default settings"
+                            "Failed to parse settings.json; returning in-memory defaults without overwriting file on disk"
                         );
+                        return AppSettings::default();
                     }
                 }
             }
             Err(e) => {
-                tracing::warn!(
+                tracing::error!(
                     path = %path.display(),
                     error = %e,
-                    "Failed to read settings.json; falling back to default settings"
+                    "Failed to read settings.json; returning in-memory defaults without overwriting file on disk"
                 );
+                return AppSettings::default();
             }
         }
     } else {
@@ -122,12 +150,5 @@ pub fn load_settings() -> AppSettings {
 
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
     let path = get_config_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let json = serde_json::to_string_pretty(settings)
-        .map_err(|e| format!("Failed to serialize settings: {}", e))?;
-    fs::write(&path, json)
-        .map_err(|e| format!("Failed to write settings to {:?}: {}", path, e))?;
-    Ok(())
+    write_json_atomic(&path, settings)
 }

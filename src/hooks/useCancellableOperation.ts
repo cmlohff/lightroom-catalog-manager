@@ -71,9 +71,13 @@ export function useCancellableOperation(options?: UseCancellableOperationOptions
     if (!opId || cancelling || isCancelBlocked?.(progress)) return;
     setCancelling(true);
     try {
-      await api.cancelOperation(opId);
+      const ok = await api.cancelOperation(opId);
+      if (!ok) {
+        setCancelling(false);
+      }
     } catch (err) {
       console.error("Failed to cancel operation:", err);
+      setCancelling(false);
     }
   }, [cancelling, isCancelBlocked, progress]);
 
@@ -88,6 +92,7 @@ export function useCancellableOperation(options?: UseCancellableOperationOptions
     running,
     setRunning,
     cancelling,
+    setCancelling,
     cancelled,
     setCancelled,
     progress,

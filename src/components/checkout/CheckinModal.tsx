@@ -88,6 +88,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   const {
     running,
     cancelling,
+    setCancelling,
     cancelled,
     progress,
     error,
@@ -103,6 +104,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
 
   useEffect(() => {
     if (!catalog) return;
+    let stale = false;
     setCheckingConflicts(true);
     setPreflightError(null);
     setConfirmOverwrite(false);
@@ -113,11 +115,15 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
     setSyncRawsToNas(false);
     api
       .checkCheckinConflicts(catalog.catalog_name)
-      .then((res) => setConflict(res))
-      .catch((err: unknown) => {
-        setPreflightError(formatIpcError(err, "Failed to verify NAS lease status"));
+      .then((res) => {
+        if (!stale) setConflict(res);
       })
-      .finally(() => setCheckingConflicts(false));
+      .catch((err: unknown) => {
+        if (!stale) setPreflightError(formatIpcError(err, "Failed to verify NAS lease status"));
+      })
+      .finally(() => {
+        if (!stale) setCheckingConflicts(false);
+      });
 
     if (hasPhotoRootsConfigured) {
       api
@@ -128,13 +134,21 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
           ssd_photo_root_override: defaultSsdPhotoRoot.trim() || undefined,
         })
         .then((res) => {
-          setMediaSummary(res);
-          setSyncRawsToNas(res.has_ssd_folders);
+          if (!stale) {
+            setMediaSummary(res);
+            setSyncRawsToNas(res.has_ssd_folders);
+          }
         })
-        .catch(() => setMediaSummary(null));
+        .catch(() => {
+          if (!stale) setMediaSummary(null);
+        });
     } else {
       setMediaSummary(null);
     }
+
+    return () => {
+      stale = true;
+    };
   }, [catalog, hasPhotoRootsConfigured, defaultSsdPhotoRoot]);
 
   const handleBrowseSsdOverride = async () => {
@@ -164,10 +178,16 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
   if (!catalog) return null;
 
   const handleCopyHash = (hash: string) => {
-    navigator.clipboard.writeText(hash);
-    setCopiedHash(true);
-    toast.success("BLAKE3 hash copied");
-    setTimeout(() => setCopiedHash(false), 2000);
+    navigator.clipboard
+      .writeText(hash)
+      .then(() => {
+        setCopiedHash(true);
+        toast.success("BLAKE3 hash copied");
+        setTimeout(() => setCopiedHash(false), 2000);
+      })
+      .catch(() => {
+        toast.error("Failed to copy BLAKE3 hash to clipboard");
+      });
   };
 
   const handleCheckin = async () => {
@@ -192,6 +212,7 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
           try {
             const presetsOpId = crypto.randomUUID();
             operationIdRef.current = presetsOpId;
+            setCancelling(false);
             const pRes = await api.pushGlobalPresets(presetsOpId, onProgress);
             setPresetsPushReport(pRes);
           } catch (pErr: unknown) {

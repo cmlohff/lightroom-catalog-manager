@@ -1,4 +1,4 @@
-use crate::core::config::{load_settings, save_settings};
+use crate::core::config::{load_settings, sanitize_settings, save_settings};
 use crate::core::platform::get_available_space;
 use crate::core::process::detect_adobe_apps_running;
 use crate::core::scanner::scan_catalogs_in_root;
@@ -78,9 +78,7 @@ pub fn get_settings() -> Result<AppSettings, String> {
 
 #[tauri::command]
 pub fn update_settings(mut settings: AppSettings) -> Result<(), String> {
-    settings.theme_preset = normalize_theme_preset(&settings.theme_preset).to_string();
-    settings.theme_mode = normalize_theme_mode(&settings.theme_mode).to_string();
-    settings.dark_mode = settings.theme_mode == "dark";
+    sanitize_settings(&mut settings);
     tracing::info!(
         scan_root = %settings.scan_root,
         nas_target_path = %settings.nas_target_path,

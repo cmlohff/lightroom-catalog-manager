@@ -11,6 +11,7 @@ const projectRoot = path.resolve(__dirname, "..");
 
 const isWindows = process.platform === "win32";
 const npmBin = isWindows ? "npm.cmd" : "npm";
+const staticOnly = process.argv.includes("--static-only");
 
 // Hard ceiling for `#[allow(clippy::too_many_arguments)]` in src-tauri/src (zero tolerance)
 const MAX_TOO_MANY_ARGS_ALLOWS = 0;
@@ -129,6 +130,12 @@ function runStaticHygieneChecks() {
       }
     }
   }
+}
+
+if (staticOnly) {
+  runStaticHygieneChecks();
+  console.log("\n[PASS] Static hygiene & guardrail checks passed.\n");
+  process.exit(0);
 }
 
 runStep("TypeScript typecheck (tsc --noEmit)", npmBin, ["run", "typecheck"]);

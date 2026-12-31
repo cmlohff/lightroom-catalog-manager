@@ -383,6 +383,21 @@ pub async fn checkin_catalog(
         );
 
         let media_return_report = if request.sync_raws_to_nas {
+            // Pre-flight lease & conflict check BEFORE mutating local .lrcat roots
+            let nas_catalog_dir = Path::new(&nas_target).join(&request.catalog_name);
+            let conflict_check = crate::core::checkout::check_checkin_conflicts(
+                &nas_catalog_dir,
+                &request.catalog_name,
+                &settings.machine_id,
+            )?;
+            if conflict_check.has_conflict && !request.force_overwrite {
+                return Err(format!(
+                    "CONFLICT_DETECTED: Newer backup(s) appeared on the NAS after checkout base '{}': {}. Resolve or confirm overwrite to proceed.",
+                    conflict_check.base_backup_filename,
+                    conflict_check.newer_nas_backups.join(", ")
+                ));
+            }
+
             let ret_rep = sync_catalog_media_to_nas_cancellable(
                 &ReturnMediaOptions {
                     catalog_dir: Path::new(&request.catalog_dir),

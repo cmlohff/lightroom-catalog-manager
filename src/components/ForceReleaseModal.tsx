@@ -20,12 +20,14 @@ import { toast } from "./ui/sonner";
 
 interface ForceReleaseModalProps {
   catalog: CatalogInfo | null;
+  onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSuccess: () => void;
 }
 
 export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
   catalog,
+  onRunningChange,
   onClose,
   onSuccess,
 }) => {
@@ -46,6 +48,7 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
   const handleRelease = async () => {
     if (!matchesExactName) return;
     setReleasing(true);
+    onRunningChange?.(true);
     setError(null);
     try {
       await api.forceReleaseLease(catalog.catalog_name);
@@ -56,6 +59,7 @@ export const ForceReleaseModal: React.FC<ForceReleaseModalProps> = ({
       setError(formatIpcError(err, "Failed to release lease"));
     } finally {
       setReleasing(false);
+      onRunningChange?.(false);
     }
   };
 

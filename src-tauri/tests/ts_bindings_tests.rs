@@ -209,16 +209,38 @@ fn test_all_ts_derived_models_are_registered() {
         let content = fs::read_to_string(&path).expect("read model source");
         let lines: Vec<&str> = content.lines().collect();
         let mut pending_ts_derive = false;
+        let mut in_derive_attr = false;
+        let mut derive_buf = String::new();
 
         for line in lines {
             let trimmed = line.trim();
-            if trimmed.starts_with("#[derive(") && trimmed.contains("TS") {
-                // Match standalone `TS` token inside derive(...)
-                let has_ts_token = trimmed
-                    .split(|c: char| !c.is_alphanumeric() && c != '_')
-                    .any(|tok| tok == "TS");
-                if has_ts_token {
-                    pending_ts_derive = true;
+            if in_derive_attr {
+                derive_buf.push(' ');
+                derive_buf.push_str(trimmed);
+                if trimmed.contains(")]") {
+                    in_derive_attr = false;
+                    let has_ts_token = derive_buf
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .any(|tok| tok == "TS");
+                    if has_ts_token {
+                        pending_ts_derive = true;
+                    }
+                    derive_buf.clear();
+                }
+                continue;
+            }
+            if trimmed.starts_with("#[derive(") {
+                if trimmed.contains(")]") {
+                    let has_ts_token = trimmed
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .any(|tok| tok == "TS");
+                    if has_ts_token {
+                        pending_ts_derive = true;
+                    }
+                } else {
+                    in_derive_attr = true;
+                    derive_buf.clear();
+                    derive_buf.push_str(trimmed);
                 }
             } else if pending_ts_derive
                 && (trimmed.starts_with("pub struct ") || trimmed.starts_with("pub enum "))

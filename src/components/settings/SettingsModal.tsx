@@ -25,6 +25,7 @@ import { PathsTab, type SettingsFolderField } from "./PathsTab";
 interface SettingsModalProps {
   settings: AppSettings;
   onPreviewTheme?: (preset: ThemePreset, mode: ThemeMode) => void;
+  onRunningChange?: (running: boolean) => void;
   onClose: () => void;
   onSave: (newSettings: AppSettings) => void;
 }
@@ -32,6 +33,7 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings: initialSettings,
   onPreviewTheme,
+  onRunningChange,
   onClose,
   onSave,
 }) => {
@@ -100,6 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = async () => {
     setSaving(true);
+    onRunningChange?.(true);
     setError(null);
     try {
       await api.updateSettings(settings);
@@ -110,6 +113,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setError(formatIpcError(err, "Failed to save settings"));
     } finally {
       setSaving(false);
+      onRunningChange?.(false);
     }
   };
 

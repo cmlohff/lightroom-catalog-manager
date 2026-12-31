@@ -1,10 +1,10 @@
-use super::inspector::is_file_up_to_date;
+use super::inspector::{is_dir_entry_up_to_date, scan_dir_entries, DirFileMeta};
 use crate::core::io_utils::{atomic_replace_file, compute_file_blake3};
 use crate::core::platform::get_available_space;
 use crate::core::progress::{check_cancelled, OPERATION_CANCELLED};
 use crate::core::AutoCleanPath;
 use crate::models::{clamp_media_transfer_workers, ProgressEvent};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -50,19 +50,44 @@ where
     let mut skipped = 0usize;
     let mut total_bytes_to_copy = 0u64;
 
+    // Batch directory listings (1 fs::read_dir per unique parent dir) to avoid per-file SMB round-trips
+    let mut dir_cache: HashMap<PathBuf, HashMap<String, DirFileMeta>> = HashMap::new();
+
     for task in tasks {
         check_cancelled(cancel_flag)?;
-        if !task.src.is_file() {
+        let src_parent = task.src.parent().unwrap_or_else(|| Path::new(""));
+        let src_name = task
+            .src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let src_meta = dir_cache
+            .entry(src_parent.to_path_buf())
+            .or_insert_with(|| scan_dir_entries(src_parent))
+            .get(&src_name)
+            .cloned();
+        let Some(src_meta) = src_meta else {
             return Err(format!("Source media file not found: {:?}", task.src));
-        }
-        if is_file_up_to_date(&task.src, &task.dest, task.is_sidecar) {
+        };
+
+        let dest_parent = task.dest.parent().unwrap_or_else(|| Path::new(""));
+        let dest_name = task
+            .dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let dest_meta = dir_cache
+            .entry(dest_parent.to_path_buf())
+            .or_insert_with(|| scan_dir_entries(dest_parent))
+            .get(&dest_name);
+
+        if is_dir_entry_up_to_date(Some(&src_meta), dest_meta, task.is_sidecar) {
             skipped += 1;
             continue;
         }
-        let actual_size = fs::metadata(&task.src)
-            .map(|m| m.len())
-            .unwrap_or(task.size);
-        total_bytes_to_copy = total_bytes_to_copy.saturating_add(actual_size);
+        total_bytes_to_copy = total_bytes_to_copy.saturating_add(src_meta.size);
         pending.push(task);
     }
 
@@ -291,7 +316,8 @@ where
 
     dst_file
         .flush()
-        .map_err(|e| format!("Failed flushing {:?}: {}", tmp_path, e))?;
+        .and_then(|_| dst_file.sync_all())
+        .map_err(|e| format!("Failed flushing/syncing {:?}: {}", tmp_path, e))?;
 
     if written != expected_size {
         return Err(format!(

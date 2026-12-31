@@ -11,7 +11,7 @@ This document is the living architectural reference for **Lightroom Catalog Mana
    - Commits locally to `<CatalogDir>/Backups/` first, then replicates to NAS SMB targets (with deferred Push-to-NAS retry).
    - Restores in-place by quarantining only database files (`*.quarantined_<timestamp>`), preserving preview caches.
 2. **Multi-Machine Check-Out / Check-In & Lease Coordination** (`checkout_commands`, `core::checkout`)
-   - Atomic NAS lease coordination (`lease.json`), divergence conflict detection, pull check-in, and force-release recovery across desktop and travel machines.
+   - Atomic NAS lease coordination (`checkout_lease.json`), divergence conflict detection, pull check-in, and force-release recovery across desktop and travel machines.
 3. **Smart Previews Travel Bundling** (`checkout_commands`, `core::checkout::smart_previews`)
    - Opt-in bundling of `<CatalogName> Smart Previews.lrdata` onto the NAS for travel check-out.
 4. **Global Presets 3-Way Sync & Rollbacks** (`presets_commands`, `core::presets`)
@@ -33,10 +33,10 @@ This document is the living architectural reference for **Lightroom Catalog Mana
 | `%APPDATA%\LightroomCatalogManager\` | `settings.json` | Persisted `AppSettings` (catalog root, NAS target, photo roots, theme, retention, machine ID) |
 | `%APPDATA%\LightroomCatalogManager\` | `logs/` | Rotating daily `tracing-appender` logs |
 | `%APPDATA%\LightroomCatalogManager\` | `presets_sync_state.json`, `presets_rollbacks/` | Local 3-way presets sync baseline & pre-pull rollback archives |
-| `<CatalogDir>\Backups\` | `*.tar.zst`, `*.blake3` | Local verified catalog snapshots |
-| `<CatalogDir>\` | `*.quarantined_<timestamp>` | In-place quarantined DB files from restore |
-| `<NAS>\<CatalogName>\` | `*.tar.zst`, `*.blake3`, `lease.json`, `smart_previews_*.tar.zst` | Replicated backups, active multi-machine lease, and travel Smart Previews bundle |
-| `<NAS>\_global-presets\` | `presets_manifest.json`, `presets_*.tar.zst` | Global presets sync manifest & archives |
+| `<CatalogDir>\Backups\` | `*.tar.zst`, `*.blake3`, `*.lrcat.pre_remap_*` | Local verified catalog snapshots & pre-remap `.lrcat` safety backups (auto-pruned to latest 5) |
+| `<CatalogDir>\` | `*.quarantined_<timestamp>`, `.lcm_sync_state.json` | In-place quarantined DB files from restore & local checkout sync state |
+| `<NAS>\<CatalogName>\` | `*.tar.zst`, `*.blake3`, `checkout_lease.json`, `last_checkin.json`, `media_manifest.json`, `smart_previews_*.tar.zst` | Replicated backups, active multi-machine lease, check-in manifest, media manifest, and travel Smart Previews bundle |
+| `<NAS>\_global_presets\` | `latest_presets.json`, `presets_*.tar.zst`, `machine_prefs/` | Global presets sync manifest, archives, and per-machine preference backups |
 
 ---
 

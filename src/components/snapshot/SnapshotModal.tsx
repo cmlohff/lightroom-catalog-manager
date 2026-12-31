@@ -83,10 +83,16 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({
   } = op;
 
   const handleCopyHash = (hash: string) => {
-    navigator.clipboard.writeText(hash);
-    setCopiedHash(true);
-    toast.success("BLAKE3 hash copied");
-    setTimeout(() => setCopiedHash(false), 2000);
+    navigator.clipboard
+      .writeText(hash)
+      .then(() => {
+        setCopiedHash(true);
+        toast.success("BLAKE3 hash copied");
+        setTimeout(() => setCopiedHash(false), 2000);
+      })
+      .catch(() => {
+        toast.error("Failed to copy BLAKE3 hash to clipboard");
+      });
   };
 
   const handleBrowseCustomPath = async () => {

@@ -214,6 +214,16 @@ const currentVersion = pkg.version || "1.0.0";
 let activeVersion = currentVersion;
 let manifestBackup = null;
 
+if (skipBuild && (!noBump || customVersion)) {
+  console.error(
+    "\n[ERROR] --no-build cannot be combined with a version bump (--patch/--minor/--major/--version).",
+  );
+  console.error(
+    "Pass --no-bump alongside --no-build to publish the existing compiled binary under its current version.",
+  );
+  process.exit(1);
+}
+
 try {
   if (customVersion) {
     manifestBackup = snapshotManifests();
@@ -299,7 +309,7 @@ const sha256 = calculateSha256(destExe);
 const bundleDir = path.join(releaseDir, "bundle", "nsis");
 const publishedFiles = [{ name: publishedExeName, path: destExe, size: stats.size, sha256 }];
 
-if (fs.existsSync(bundleDir)) {
+if (buildBundle && fs.existsSync(bundleDir)) {
   const installers = fs.readdirSync(bundleDir).filter((f) => f.endsWith(".exe"));
   for (const installer of installers) {
     const srcInstaller = path.join(bundleDir, installer);

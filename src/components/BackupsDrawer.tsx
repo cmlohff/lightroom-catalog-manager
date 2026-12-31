@@ -90,10 +90,16 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
   const { setError: setActionError, error: actionError } = pushOp;
 
   const handleCopyPath = (path: string) => {
-    navigator.clipboard.writeText(path);
-    setCopiedPath(path);
-    toast.success("Archive path copied");
-    setTimeout(() => setCopiedPath(null), 2000);
+    navigator.clipboard
+      .writeText(path)
+      .then(() => {
+        setCopiedPath(path);
+        toast.success("Archive path copied");
+        setTimeout(() => setCopiedPath(null), 2000);
+      })
+      .catch(() => {
+        toast.error("Failed to copy archive path to clipboard");
+      });
   };
 
   const loadData = useCallback(async () => {
@@ -128,6 +134,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
     if (!retentionReport || retentionReport.expired_candidates.length === 0) return;
     const count = retentionReport.expired_candidates.length;
     setDeleting(true);
+    onRunningChange?.(true);
     setActionError(null);
     try {
       const pathsToPrune = retentionReport.expired_candidates.map((c) => c.path);
@@ -141,6 +148,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       console.error(err);
     } finally {
       setDeleting(false);
+      onRunningChange?.(false);
     }
   };
 
@@ -156,6 +164,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
 
   const executeDeleteSingle = async (backup: BackupFileMeta) => {
     setDeleting(true);
+    onRunningChange?.(true);
     setActionError(null);
     try {
       await api.pruneBackups([backup.path]);
@@ -168,6 +177,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       console.error(err);
     } finally {
       setDeleting(false);
+      onRunningChange?.(false);
     }
   };
 
@@ -183,6 +193,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
     if (quarantinedFiles.length === 0) return;
     const count = quarantinedFiles.length;
     setDeleting(true);
+    onRunningChange?.(true);
     setActionError(null);
     try {
       await api.deleteQuarantine(quarantinedFiles);
@@ -195,6 +206,7 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       console.error(err);
     } finally {
       setDeleting(false);
+      onRunningChange?.(false);
     }
   };
 

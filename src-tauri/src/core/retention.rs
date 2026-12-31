@@ -1,5 +1,6 @@
 use crate::models::{BackupFileMeta, PruneReport, RetentionReport};
 use chrono::NaiveDateTime;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -41,31 +42,40 @@ pub fn evaluate_directory_retention(
     }
 
     let mut backups: Vec<(NaiveDateTime, BackupFileMeta)> = Vec::new();
+    let mut filenames_in_dir: HashSet<String> = HashSet::new();
+    let mut raw_entries: Vec<(PathBuf, String, u64)> = Vec::new();
 
+    // Single fs::read_dir pass using entry.file_type() and entry.metadata() (batch SMB safe)
     for entry in fs::read_dir(target_dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let path = entry.path();
-        if path.is_file() {
-            if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
-                if matches_catalog_backup_filename(filename, catalog_stem) {
-                    if let Some(dt) = parse_backup_timestamp(filename) {
-                        let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
-                        let sidecar_exists = target_dir.join(format!("{}.blake3", filename)).exists();
-                        backups.push((
-                            dt,
-                            BackupFileMeta {
-                                path: path.to_string_lossy().to_string(),
-                                filename: filename.to_string(),
-                                created_at: dt.format("%Y-%m-%d %H:%M:%S").to_string(),
-                                size_bytes,
-                                is_nas,
-                                on_nas: is_nas,
-                                blake3_available: sidecar_exists,
-                            },
-                        ));
-                    }
-                }
-            }
+        if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let Some(filename) = entry.file_name().to_str().map(|s| s.to_string()) else {
+            continue;
+        };
+        filenames_in_dir.insert(filename.clone());
+        if matches_catalog_backup_filename(&filename, catalog_stem) {
+            let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            raw_entries.push((entry.path(), filename, size_bytes));
+        }
+    }
+
+    for (path, filename, size_bytes) in raw_entries {
+        if let Some(dt) = parse_backup_timestamp(&filename) {
+            let sidecar_exists = filenames_in_dir.contains(&format!("{}.blake3", filename));
+            backups.push((
+                dt,
+                BackupFileMeta {
+                    path: path.to_string_lossy().to_string(),
+                    filename,
+                    created_at: dt.format("%Y-%m-%d %H:%M:%S").to_string(),
+                    size_bytes,
+                    is_nas,
+                    on_nas: is_nas,
+                    blake3_available: sidecar_exists,
+                },
+            ));
         }
     }
 
@@ -76,7 +86,8 @@ pub fn evaluate_directory_retention(
     let mut expired_candidates = Vec::new();
     let mut bytes_reclaimable = 0;
 
-    let limit = max_copies as usize;
+    // Never allow retention_count == 0 to wipe all backups (always preserve at least 1 copy)
+    let limit = (max_copies.max(1)) as usize;
     if total_backups > limit {
         for (_, meta) in &backups[limit..] {
             bytes_reclaimable += meta.size_bytes;
@@ -211,8 +222,8 @@ pub fn clean_orphaned_tmp_files(dir: &Path) {
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.filter_map(|e| e.ok()) {
             let path = entry.path();
-            if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
-                if filename.starts_with(".tmp_") {
+            if let Some(filename) = entry.file_name().to_str() {
+                if filename.starts_with(".tmp_") || filename.contains(".lcm_tmp_") {
                     if let Ok(m) = entry.metadata() {
                         if let Ok(created) = m.created().or_else(|_| m.modified()) {
                             if created < one_day_ago {

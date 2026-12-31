@@ -339,3 +339,40 @@ fn test_log_pruning_retains_most_recent_14_files_and_reads_recent_lines() {
     assert!(recent[1].contains("line_a_20"));
     assert!(recent[2].contains("line_b_20"));
 }
+
+#[test]
+fn test_retention_clamps_zero_to_one() {
+    let dir = tempdir().unwrap();
+    let backups_dir = dir.path().join("Backups");
+    fs::create_dir_all(&backups_dir).unwrap();
+
+    fs::write(
+        backups_dir.join("ClampCat_backup_2026-01-01_100000.tar.zst"),
+        b"older",
+    )
+    .unwrap();
+    fs::write(
+        backups_dir.join("ClampCat_backup_2026-01-02_100000.tar.zst"),
+        b"newest",
+    )
+    .unwrap();
+
+    let report = lightroom_catalog_manager_lib::core::retention::evaluate_directory_retention(
+        &backups_dir,
+        "ClampCat",
+        0,
+        false,
+    )
+    .expect("retention evaluation should succeed");
+
+    assert_eq!(report.total_backups, 2);
+    assert_eq!(
+        report.expired_candidates.len(),
+        1,
+        "max_copies=0 must clamp to 1 and preserve the newest backup"
+    );
+    assert_eq!(
+        report.expired_candidates[0].filename,
+        "ClampCat_backup_2026-01-01_100000.tar.zst"
+    );
+}

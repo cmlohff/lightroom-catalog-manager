@@ -60,10 +60,6 @@ export function App() {
   const presetsCheckInFlightRef = useRef(false);
   const prevNasReachableRef = useRef<boolean | null>(null);
 
-  const closeDialogIfIdle = useCallback(() => {
-    if (!operationRunning) setActiveDialog(null);
-  }, [operationRunning]);
-
   const applyAndSyncTheme = useCallback((preset: ThemePreset, mode: ThemeMode) => {
     setThemePreset(preset);
     setThemeMode(mode);
@@ -73,6 +69,17 @@ export function App() {
       console.warn("Native window theme sync failed:", err);
     });
   }, []);
+
+  const closeDialogIfIdle = useCallback(() => {
+    if (operationRunning) return;
+    if (activeDialog?.type === "settings" && settings) {
+      applyAndSyncTheme(
+        normalizeThemePreset(settings.theme_preset),
+        normalizeThemeMode(settings.theme_mode),
+      );
+    }
+    setActiveDialog(null);
+  }, [operationRunning, activeDialog, settings, applyAndSyncTheme]);
 
   const refreshPresetsStatus = useCallback(async () => {
     if (presetsCheckInFlightRef.current) return;
@@ -224,15 +231,25 @@ export function App() {
       if (cancelled) return;
       timerId = setTimeout(async () => {
         if (cancelled) return;
-        await checkEnvironment(settings.nas_target_path);
+        if (!document.hidden) {
+          await checkEnvironment(settings.nas_target_path);
+        }
         scheduleNext();
       }, 4000);
     };
 
+    const handleVisibilityChange = () => {
+      if (!document.hidden && !cancelled) {
+        void checkEnvironment(settings.nas_target_path);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     scheduleNext();
 
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (timerId !== null) {
         clearTimeout(timerId);
       }
@@ -349,13 +366,8 @@ export function App() {
           <SettingsModal
             settings={settings}
             onPreviewTheme={(preset, mode) => applyAndSyncTheme(preset, mode)}
-            onClose={() => {
-              applyAndSyncTheme(
-                normalizeThemePreset(settings.theme_preset),
-                normalizeThemeMode(settings.theme_mode),
-              );
-              setActiveDialog(null);
-            }}
+            onRunningChange={setOperationRunning}
+            onClose={closeDialogIfIdle}
             onSave={handleSettingsSaved}
           />
         )}
@@ -419,7 +431,8 @@ export function App() {
         {activeDialog?.type === "forceRelease" && (
           <ForceReleaseModal
             catalog={activeDialog.catalog}
-            onClose={() => setActiveDialog(null)}
+            onRunningChange={setOperationRunning}
+            onClose={closeDialogIfIdle}
             onSuccess={() => void handleRefresh()}
           />
         )}

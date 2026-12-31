@@ -352,7 +352,7 @@ fn test_mixed_root_collision_merge_in_remap() {
         lrcat_path: &lrcat_path,
         from_root: "D:\\Photos",
         to_root: "Z:\\Photos",
-        only_root_ids: None,
+        only_folder_ids: None,
         enforce_process_check: false,
     })
     .expect("merge mixed roots");
@@ -420,7 +420,7 @@ fn test_multi_root_duplicate_raw_name_case_insensitive_remap_and_backup() {
         lrcat_path: &lrcat_path,
         from_root: "Z:\\Photos",
         to_root: "E:\\TravelPhotos",
-        only_root_ids: None,
+        only_folder_ids: None,
         enforce_process_check: false,
     })
     .expect("case-insensitive multi-root remap should succeed");
@@ -454,5 +454,166 @@ fn test_multi_root_duplicate_raw_name_case_insensitive_remap_and_backup() {
             "E:/TravelPhotos/2026/2026-02-02_ShootB/raw/",
             "C:/OtherDrive/Archive/raw/",
         ]
+    );
+}
+
+#[test]
+fn test_partial_folder_staging_preserves_unselected_sibling_folders_and_merges_back() {
+    let tmp = TempDir::new().unwrap();
+    let catalog_dir = tmp.path().join("SharedRootCat");
+    let nas_root = tmp.path().join("nas_photos");
+    let ssd_root = tmp.path().join("ssd_photos");
+    fs::create_dir_all(&catalog_dir).unwrap();
+    fs::create_dir_all(nas_root.join("2026").join("Japan")).unwrap();
+    fs::create_dir_all(nas_root.join("2026").join("Italy")).unwrap();
+    fs::create_dir_all(&ssd_root).unwrap();
+
+    fs::write(nas_root.join("2026").join("Japan").join("JP_001.NEF"), b"japan-raw").unwrap();
+    fs::write(nas_root.join("2026").join("Italy").join("IT_001.NEF"), b"italy-raw").unwrap();
+
+    let nas_lr = normalize_lr_root(&nas_root.to_string_lossy());
+    let lrcat_path = catalog_dir.join("SharedRoot.lrcat");
+    {
+        let conn = create_synthetic_lrcat(&lrcat_path);
+        // Single shared AgLibraryRootFolder owning two sibling AgLibraryFolder rows
+        add_root_folder_file(
+            &conn,
+            1,
+            &nas_lr,
+            10,
+            "2026/Japan/",
+            &[(101, "JP_001", "NEF", "")],
+        );
+        add_root_folder_file(
+            &conn,
+            1,
+            &nas_lr,
+            11,
+            "2026/Italy/",
+            &[(102, "IT_001", "NEF", "")],
+        );
+    }
+
+    let cancel = AtomicBool::new(false);
+    let stage_rep = stage_catalog_media_cancellable(
+        &StageMediaOptions {
+            catalog_dir: &catalog_dir,
+            catalog_name: "SharedRoot",
+            nas_photo_root: &nas_root.to_string_lossy(),
+            ssd_photo_root: &ssd_root.to_string_lossy(),
+            selected_folders: &["2026/Japan".to_string()],
+            worker_count: 2,
+            verify_blake3: true,
+            skip_remap: false,
+            enforce_process_check: false,
+        },
+        &cancel,
+        |_| {},
+    )
+    .expect("partial staging should succeed");
+
+    assert_eq!(stage_rep.folders_staged, 1);
+    assert_eq!(stage_rep.files_copied, 1);
+    assert_eq!(stage_rep.roots_remapped, 1);
+
+    // Verify 2026/Japan is now on SSD while unselected sibling 2026/Italy remains on NAS!
+    let summary = build_catalog_media_summary(
+        "SharedRoot",
+        &lrcat_path,
+        &nas_root.to_string_lossy(),
+        &ssd_root.to_string_lossy(),
+    )
+    .expect("summary after partial staging");
+    assert_eq!(summary.folders.len(), 2);
+    let japan = summary
+        .folders
+        .iter()
+        .find(|f| f.relative_path == "2026/Japan")
+        .expect("Japan folder");
+    let italy = summary
+        .folders
+        .iter()
+        .find(|f| f.relative_path == "2026/Italy")
+        .expect("Italy folder");
+    assert_eq!(japan.root_location, MediaRootLocation::Ssd);
+    assert_eq!(italy.root_location, MediaRootLocation::Nas);
+
+    // Return sync should merge 2026/Japan cleanly back into the original NAS root
+    let ret_rep = sync_catalog_media_to_nas_cancellable(
+        &ReturnMediaOptions {
+            catalog_dir: &catalog_dir,
+            catalog_name: "SharedRoot",
+            nas_photo_root: &nas_root.to_string_lossy(),
+            ssd_photo_root: &ssd_root.to_string_lossy(),
+            worker_count: 2,
+            verify_blake3: false,
+            enforce_process_check: false,
+        },
+        &cancel,
+        |_| {},
+    )
+    .expect("return sync should merge split root back into NAS root");
+    assert_eq!(ret_rep.roots_merged, 1);
+
+    let conn = Connection::open(&lrcat_path).unwrap();
+    let root_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM AgLibraryRootFolder", [], |r| r.get(0))
+        .unwrap();
+    let folder_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM AgLibraryFolder", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(root_count, 1);
+    assert_eq!(folder_count, 2);
+}
+
+#[test]
+fn test_pre_remap_backups_are_pruned_to_max_keep() {
+    let tmp = TempDir::new().unwrap();
+    let catalog_dir = tmp.path().join("PruneRemapCat");
+    let backups_dir = catalog_dir.join("Backups");
+    fs::create_dir_all(&backups_dir).unwrap();
+    let lrcat_path = catalog_dir.join("PruneRemap.lrcat");
+    {
+        let conn = create_synthetic_lrcat(&lrcat_path);
+        add_root_folder_file(
+            &conn,
+            1,
+            "Z:/Photos/",
+            10,
+            "2026/Shoot/",
+            &[(101, "IMG_001", "NEF", "")],
+        );
+    }
+
+    // Seed 6 older pre_remap backups; the remap below will create a 7th and should prune down to 5
+    for day in 1..=6 {
+        let p = backups_dir.join(format!(
+            "PruneRemap.lrcat.pre_remap_2025-01-0{}_120000",
+            day
+        ));
+        fs::write(p, b"old-backup").unwrap();
+    }
+
+    remap_catalog_roots(&RemapCatalogOptions {
+        catalog_dir: &catalog_dir,
+        catalog_name: "PruneRemap",
+        lrcat_path: &lrcat_path,
+        from_root: "Z:\\Photos",
+        to_root: "E:\\TravelPhotos",
+        only_folder_ids: None,
+        enforce_process_check: false,
+    })
+    .expect("remap should succeed");
+
+    let remaining: Vec<String> = fs::read_dir(&backups_dir)
+        .unwrap()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))
+        .filter(|name| name.starts_with("PruneRemap.lrcat.pre_remap_"))
+        .collect();
+    assert_eq!(remaining.len(), 5, "should retain only the 5 newest pre_remap backups");
+    assert!(
+        !remaining.iter().any(|n| n.contains("2025-01-01") || n.contains("2025-01-02")),
+        "oldest pre_remap backups should have been pruned"
     );
 }
