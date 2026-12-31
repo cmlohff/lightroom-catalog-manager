@@ -1,14 +1,15 @@
 use crate::commands::catalog_commands::normalize_windows_path;
-use crate::core::archiver::execute_snapshot_cancellable;
+use crate::core::archiver::{execute_snapshot_cancellable, SnapshotExecutionOptions};
 use crate::core::checkout::{
     bundle_smart_previews_cancellable, check_checkin_conflicts as core_check_checkin_conflicts,
     ensure_not_checked_out_elsewhere, execute_checkin_cancellable, execute_checkout_cancellable,
     execute_pull_checkin_cancellable, force_release_lease as core_force_release_lease,
+    CheckinOptions, CheckoutOptions,
 };
 use crate::core::config::load_settings;
 use crate::core::media::{
     stage_catalog_media_cancellable, sync_catalog_media_to_nas_cancellable,
-    write_nas_media_manifest,
+    write_nas_media_manifest, ReturnMediaOptions, StageMediaOptions,
 };
 use crate::core::progress::{OperationRegistry, OPERATION_CANCELLED};
 use crate::core::retention::{evaluate_directory_retention, prune_backup_files};
@@ -57,12 +58,14 @@ pub async fn prepare_travel_bundle(
         }
 
         let snapshot = execute_snapshot_cancellable(
-            &request.catalog_dir,
-            request.catalog_name.as_deref(),
-            true,
-            &nas_target,
-            level,
-            true,
+            &SnapshotExecutionOptions {
+                catalog_dir: &request.catalog_dir,
+                catalog_name: request.catalog_name.as_deref(),
+                replicate_to_nas: true,
+                nas_target_root: &nas_target,
+                compression_level: level,
+                enforce_process_check: true,
+            },
             &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);
@@ -257,14 +260,16 @@ pub async fn checkout_catalog(
         }
 
         let mut report = match execute_checkout_cancellable(
-            &request.catalog_name,
-            &local_catalog_dir,
-            &nas_target,
-            &settings.machine_id,
-            &settings.machine_name,
-            request.include_smart_previews,
-            request.note.as_deref(),
-            true,
+            &CheckoutOptions {
+                catalog_name: &request.catalog_name,
+                local_catalog_dir: &local_catalog_dir,
+                nas_target_root: &nas_target,
+                machine_id: &settings.machine_id,
+                machine_name: &settings.machine_name,
+                include_smart_previews: request.include_smart_previews,
+                note: request.note.as_deref(),
+                enforce_process_check: true,
+            },
             &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);
@@ -283,15 +288,17 @@ pub async fn checkout_catalog(
 
         if !request.stage_folders.is_empty() {
             let stage_res = stage_catalog_media_cancellable(
-                Path::new(&local_catalog_dir),
-                &request.catalog_name,
-                &nas_photo_root,
-                &ssd_photo_root,
-                &request.stage_folders,
-                settings.media_transfer_workers,
-                request.verify_blake3,
-                false,
-                true,
+                &StageMediaOptions {
+                    catalog_dir: Path::new(&local_catalog_dir),
+                    catalog_name: &request.catalog_name,
+                    nas_photo_root: &nas_photo_root,
+                    ssd_photo_root: &ssd_photo_root,
+                    selected_folders: &request.stage_folders,
+                    worker_count: settings.media_transfer_workers,
+                    verify_blake3: request.verify_blake3,
+                    skip_remap: false,
+                    enforce_process_check: true,
+                },
                 &cancel_flag,
                 |ev| {
                     let _ = on_progress.send(ev);
@@ -377,13 +384,15 @@ pub async fn checkin_catalog(
 
         let media_return_report = if request.sync_raws_to_nas {
             let ret_rep = sync_catalog_media_to_nas_cancellable(
-                Path::new(&request.catalog_dir),
-                &request.catalog_name,
-                &nas_photo_root,
-                &ssd_photo_root,
-                settings.media_transfer_workers,
-                request.verify_blake3,
-                true,
+                &ReturnMediaOptions {
+                    catalog_dir: Path::new(&request.catalog_dir),
+                    catalog_name: &request.catalog_name,
+                    nas_photo_root: &nas_photo_root,
+                    ssd_photo_root: &ssd_photo_root,
+                    worker_count: settings.media_transfer_workers,
+                    verify_blake3: request.verify_blake3,
+                    enforce_process_check: true,
+                },
                 &cancel_flag,
                 |ev| {
                     let _ = on_progress.send(ev);
@@ -395,14 +404,16 @@ pub async fn checkin_catalog(
         };
 
         let mut report = match execute_checkin_cancellable(
-            &request.catalog_dir,
-            &request.catalog_name,
-            &nas_target,
-            &settings.machine_id,
-            &settings.machine_name,
-            settings.zstd_compression_level,
-            request.force_overwrite,
-            true,
+            &CheckinOptions {
+                catalog_dir: &request.catalog_dir,
+                catalog_name: &request.catalog_name,
+                nas_target_root: &nas_target,
+                machine_id: &settings.machine_id,
+                machine_name: &settings.machine_name,
+                compression_level: settings.zstd_compression_level,
+                force_overwrite: request.force_overwrite,
+                enforce_process_check: true,
+            },
             &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);

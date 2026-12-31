@@ -7,10 +7,11 @@ pub use inspector::{
     build_catalog_media_summary, read_nas_media_manifest, write_nas_media_manifest,
     MEDIA_MANIFEST_FILENAME,
 };
-pub use remap::{remap_catalog_roots, RemapReport};
+pub use remap::{remap_catalog_roots, RemapCatalogOptions, RemapReport};
 pub use transfer::{execute_parallel_transfer, TransferStats, TransferTask};
 pub use workflow::{
     inspect_catalog_media, stage_catalog_media_cancellable, sync_catalog_media_to_nas_cancellable,
+    ReturnMediaOptions, StageMediaOptions,
 };
 
 use std::path::{Path, PathBuf};

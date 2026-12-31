@@ -2,7 +2,8 @@ use crate::commands::catalog_commands::normalize_windows_path;
 use crate::core::config::load_settings;
 use crate::core::media::{
     inspect_catalog_media as core_inspect_catalog_media, stage_catalog_media_cancellable,
-    sync_catalog_media_to_nas_cancellable, write_nas_media_manifest,
+    sync_catalog_media_to_nas_cancellable, write_nas_media_manifest, ReturnMediaOptions,
+    StageMediaOptions,
 };
 use crate::core::progress::{OperationRegistry, OPERATION_CANCELLED};
 use crate::models::{
@@ -78,15 +79,17 @@ pub async fn stage_catalog_media(
     tokio::task::spawn_blocking(move || {
         let _op_guard = op_guard;
         let result = stage_catalog_media_cancellable(
-            Path::new(&request.catalog_dir),
-            &request.catalog_name,
-            &nas_photo_root,
-            &ssd_photo_root,
-            &request.selected_folders,
-            worker_count,
-            request.verify_blake3,
-            request.skip_remap,
-            true,
+            &StageMediaOptions {
+                catalog_dir: Path::new(&request.catalog_dir),
+                catalog_name: &request.catalog_name,
+                nas_photo_root: &nas_photo_root,
+                ssd_photo_root: &ssd_photo_root,
+                selected_folders: &request.selected_folders,
+                worker_count,
+                verify_blake3: request.verify_blake3,
+                skip_remap: request.skip_remap,
+                enforce_process_check: true,
+            },
             &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);
@@ -166,13 +169,15 @@ pub async fn sync_catalog_media_to_nas(
     tokio::task::spawn_blocking(move || {
         let _op_guard = op_guard;
         let result = sync_catalog_media_to_nas_cancellable(
-            Path::new(&request.catalog_dir),
-            &request.catalog_name,
-            &nas_photo_root,
-            &ssd_photo_root,
-            worker_count,
-            request.verify_blake3,
-            true,
+            &ReturnMediaOptions {
+                catalog_dir: Path::new(&request.catalog_dir),
+                catalog_name: &request.catalog_name,
+                nas_photo_root: &nas_photo_root,
+                ssd_photo_root: &ssd_photo_root,
+                worker_count,
+                verify_blake3: request.verify_blake3,
+                enforce_process_check: true,
+            },
             &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);

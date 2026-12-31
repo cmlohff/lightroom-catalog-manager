@@ -199,27 +199,27 @@ export const api = {
 
   pushGlobalPresets: async (
     operationId: string,
-    onEvent: (event: ProgressEvent) => void,
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<PresetsPushReport> => {
     const channel = new Channel<ProgressEvent>();
-    channel.onmessage = onEvent;
+    channel.onmessage = onProgress;
     return await invoke("push_global_presets", {
       operationId,
-      onEvent: channel,
+      onProgress: channel,
     });
   },
 
   pullGlobalPresets: async (
     operationId: string,
     mirrorDeletions: boolean,
-    onEvent: (event: ProgressEvent) => void,
+    onProgress: (event: ProgressEvent) => void,
   ): Promise<PresetsPullReport> => {
     const channel = new Channel<ProgressEvent>();
-    channel.onmessage = onEvent;
+    channel.onmessage = onProgress;
     return await invoke("pull_global_presets", {
       operationId,
       mirrorDeletions,
-      onEvent: channel,
+      onProgress: channel,
     });
   },
 

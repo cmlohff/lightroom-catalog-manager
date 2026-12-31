@@ -2,7 +2,7 @@ use super::inspector::{
     build_catalog_media_summary, find_unreferenced_nas_files, read_catalog_folders_and_files,
     read_nas_media_manifest,
 };
-use super::remap::remap_catalog_roots;
+use super::remap::{remap_catalog_roots, RemapCatalogOptions};
 use super::transfer::{execute_parallel_transfer, TransferTask};
 use super::{join_root_and_relative, lr_path_to_os_path, normalize_relative_key};
 use crate::core::platform::get_available_space;
@@ -124,25 +124,40 @@ pub fn inspect_catalog_media(
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct StageMediaOptions<'a> {
+    pub catalog_dir: &'a Path,
+    pub catalog_name: &'a str,
+    pub nas_photo_root: &'a str,
+    pub ssd_photo_root: &'a str,
+    pub selected_folders: &'a [String],
+    pub worker_count: u32,
+    pub verify_blake3: bool,
+    pub skip_remap: bool,
+    pub enforce_process_check: bool,
+}
+
 /// Copies selected NAS-rooted folders (tracked files + sidecars) from `NAS -> SSD` in parallel
 /// and remaps ONLY the `AgLibraryRootFolder` rows belonging to those staged folders.
-#[allow(clippy::too_many_arguments)]
 pub fn stage_catalog_media_cancellable<F>(
-    catalog_dir: &Path,
-    catalog_name: &str,
-    nas_photo_root: &str,
-    ssd_photo_root: &str,
-    selected_folders: &[String],
-    worker_count: u32,
-    verify_blake3: bool,
-    skip_remap: bool,
-    enforce_process_check: bool,
+    opts: &StageMediaOptions<'_>,
     cancel_flag: &AtomicBool,
     progress_callback: F,
 ) -> Result<StageMediaReport, String>
 where
     F: Fn(ProgressEvent) + Sync,
 {
+    let StageMediaOptions {
+        catalog_dir,
+        catalog_name,
+        nas_photo_root,
+        ssd_photo_root,
+        selected_folders,
+        worker_count,
+        verify_blake3,
+        skip_remap,
+        enforce_process_check,
+    } = *opts;
     check_cancelled(cancel_flag)?;
     if selected_folders.is_empty() {
         return Ok(StageMediaReport {
@@ -252,15 +267,15 @@ where
             message: "Updating catalog root paths to Travel SSD...".to_string(),
         });
 
-        let remap_report = remap_catalog_roots(
+        let remap_report = remap_catalog_roots(&RemapCatalogOptions {
             catalog_dir,
             catalog_name,
-            &lrcat_path,
-            nas_photo_root,
-            ssd_photo_root,
-            Some(&staged_root_ids),
+            lrcat_path: &lrcat_path,
+            from_root: nas_photo_root,
+            to_root: ssd_photo_root,
+            only_root_ids: Some(&staged_root_ids),
             enforce_process_check,
-        )?;
+        })?;
         (
             remap_report.roots_remapped,
             remap_report.pre_remap_backup_path,
@@ -280,24 +295,37 @@ where
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ReturnMediaOptions<'a> {
+    pub catalog_dir: &'a Path,
+    pub catalog_name: &'a str,
+    pub nas_photo_root: &'a str,
+    pub ssd_photo_root: &'a str,
+    pub worker_count: u32,
+    pub verify_blake3: bool,
+    pub enforce_process_check: bool,
+}
+
 /// Scans all SSD-rooted folders in `catalog_name.lrcat`, copies missing RAWs + newer sidecars
 /// from `SSD -> NAS` in parallel, detects any unreferenced NAS files (non-destructive),
 /// and remaps/merges all SSD roots back to the NAS root.
-#[allow(clippy::too_many_arguments)]
 pub fn sync_catalog_media_to_nas_cancellable<F>(
-    catalog_dir: &Path,
-    catalog_name: &str,
-    nas_photo_root: &str,
-    ssd_photo_root: &str,
-    worker_count: u32,
-    verify_blake3: bool,
-    enforce_process_check: bool,
+    opts: &ReturnMediaOptions<'_>,
     cancel_flag: &AtomicBool,
     progress_callback: F,
 ) -> Result<ReturnMediaReport, String>
 where
     F: Fn(ProgressEvent) + Sync,
 {
+    let ReturnMediaOptions {
+        catalog_dir,
+        catalog_name,
+        nas_photo_root,
+        ssd_photo_root,
+        worker_count,
+        verify_blake3,
+        enforce_process_check,
+    } = *opts;
     check_cancelled(cancel_flag)?;
 
     let nas_root_os = Path::new(nas_photo_root);
@@ -390,15 +418,15 @@ where
         message: "Remapping catalog root paths back to NAS...".to_string(),
     });
 
-    let remap_report = remap_catalog_roots(
+    let remap_report = remap_catalog_roots(&RemapCatalogOptions {
         catalog_dir,
         catalog_name,
-        &lrcat_path,
-        ssd_photo_root,
-        nas_photo_root,
-        None,
+        lrcat_path: &lrcat_path,
+        from_root: ssd_photo_root,
+        to_root: nas_photo_root,
+        only_root_ids: None,
         enforce_process_check,
-    )?;
+    })?;
 
     Ok(ReturnMediaReport {
         catalog_name: catalog_name.to_string(),

@@ -1,5 +1,7 @@
 use crate::commands::catalog_commands::normalize_windows_path;
-use crate::core::archiver::{execute_snapshot_cancellable, replicate_archive_to_nas};
+use crate::core::archiver::{
+    execute_snapshot_cancellable, replicate_archive_to_nas, SnapshotExecutionOptions,
+};
 use crate::core::checkout::ensure_not_checked_out_elsewhere;
 use crate::core::config::load_settings;
 use crate::core::media::write_nas_media_manifest;
@@ -52,6 +54,15 @@ pub fn resolve_catalog_stem_for_guard(
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct GuardedSnapshotOptions<'a> {
+    pub request: &'a SnapshotRequest,
+    pub nas_target: &'a str,
+    pub compression_level: i32,
+    pub machine_id: &'a str,
+    pub enforce_process_check: bool,
+}
+
 /// Core snapshot orchestration with checkout-lease guardrail (also directly testable without Tauri IPC).
 pub fn execute_guarded_snapshot<F>(
     request: &SnapshotRequest,
@@ -66,29 +77,33 @@ where
 {
     let cancel_flag = AtomicBool::new(false);
     execute_guarded_snapshot_cancellable(
-        request,
-        nas_target,
-        compression_level,
-        machine_id,
-        enforce_process_check,
+        &GuardedSnapshotOptions {
+            request,
+            nas_target,
+            compression_level,
+            machine_id,
+            enforce_process_check,
+        },
         &cancel_flag,
         progress_callback,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn execute_guarded_snapshot_cancellable<F>(
-    request: &SnapshotRequest,
-    nas_target: &str,
-    compression_level: i32,
-    machine_id: &str,
-    enforce_process_check: bool,
+    opts: &GuardedSnapshotOptions<'_>,
     cancel_flag: &AtomicBool,
     progress_callback: F,
 ) -> Result<SnapshotReport, String>
 where
     F: Fn(ProgressEvent),
 {
+    let GuardedSnapshotOptions {
+        request,
+        nas_target,
+        compression_level,
+        machine_id,
+        enforce_process_check,
+    } = *opts;
     if let Some(stem) =
         resolve_catalog_stem_for_guard(&request.catalog_dir, request.catalog_name.as_deref())
     {
@@ -96,12 +111,14 @@ where
     }
 
     execute_snapshot_cancellable(
-        &request.catalog_dir,
-        request.catalog_name.as_deref(),
-        request.replicate_to_nas,
-        nas_target,
-        compression_level,
-        enforce_process_check,
+        &SnapshotExecutionOptions {
+            catalog_dir: &request.catalog_dir,
+            catalog_name: request.catalog_name.as_deref(),
+            replicate_to_nas: request.replicate_to_nas,
+            nas_target_root: nas_target,
+            compression_level,
+            enforce_process_check,
+        },
         cancel_flag,
         progress_callback,
     )
@@ -148,11 +165,13 @@ pub async fn create_snapshot(
     tokio::task::spawn_blocking(move || {
         let _op_guard = op_guard;
         let result = execute_guarded_snapshot_cancellable(
-            &request,
-            &nas_target,
-            level,
-            &machine_id,
-            true, // enforce_process_check
+            &GuardedSnapshotOptions {
+                request: &request,
+                nas_target: &nas_target,
+                compression_level: level,
+                machine_id: &machine_id,
+                enforce_process_check: true,
+            },
             &cancel_flag,
             |ev| {
                 let _ = on_progress.send(ev);

@@ -42,7 +42,7 @@ pub async fn get_presets_sync_status() -> Result<PresetsDiffSummary, String> {
 #[tauri::command]
 pub async fn push_global_presets(
     operation_id: String,
-    on_event: Channel<ProgressEvent>,
+    on_progress: Channel<ProgressEvent>,
     registry: State<'_, OperationRegistry>,
 ) -> Result<PresetsPushReport, String> {
     let settings = load_settings();
@@ -67,7 +67,7 @@ pub async fn push_global_presets(
             &settings,
             &cancel_flag,
             |ev| {
-                let _ = on_event.send(ev);
+                let _ = on_progress.send(ev);
             },
         );
         match &result {
@@ -96,7 +96,7 @@ pub async fn push_global_presets(
 pub async fn pull_global_presets(
     operation_id: String,
     mirror_deletions: bool,
-    on_event: Channel<ProgressEvent>,
+    on_progress: Channel<ProgressEvent>,
     registry: State<'_, OperationRegistry>,
 ) -> Result<PresetsPullReport, String> {
     let settings = load_settings();
@@ -126,7 +126,7 @@ pub async fn pull_global_presets(
             &settings,
             &cancel_flag,
             |ev| {
-                let _ = on_event.send(ev);
+                let _ = on_progress.send(ev);
             },
         );
         match &result {

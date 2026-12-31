@@ -1,5 +1,5 @@
 use lightroom_catalog_manager_lib::core::archiver::{
-    execute_snapshot_cancellable, replicate_archive_to_nas,
+    execute_snapshot_cancellable, replicate_archive_to_nas, SnapshotExecutionOptions,
 };
 use lightroom_catalog_manager_lib::core::logging::{
     prune_old_logs, read_recent_logs, MAX_LOG_FILES,
@@ -141,12 +141,14 @@ fn test_snapshot_cancellation_mid_compression_and_mid_nas_copy_cleans_up_tmp() {
     let cancel_compress_cb = Arc::clone(&cancel_compress);
 
     let res = execute_snapshot_cancellable(
-        catalog_dir.to_str().unwrap(),
-        Some("CancelTest"),
-        true,
-        nas_dir.to_str().unwrap(),
-        1,
-        false,
+        &SnapshotExecutionOptions {
+            catalog_dir: catalog_dir.to_str().unwrap(),
+            catalog_name: Some("CancelTest"),
+            replicate_to_nas: true,
+            nas_target_root: nas_dir.to_str().unwrap(),
+            compression_level: 1,
+            enforce_process_check: false,
+        },
         &cancel_compress,
         move |ev| {
             if ev.phase == "Compressing" {
@@ -187,12 +189,14 @@ fn test_snapshot_cancellation_mid_compression_and_mid_nas_copy_cleans_up_tmp() {
     let cancel_nas_cb = Arc::clone(&cancel_nas);
 
     let res_nas = execute_snapshot_cancellable(
-        catalog_dir.to_str().unwrap(),
-        Some("CancelTest"),
-        true,
-        nas_dir.to_str().unwrap(),
-        1,
-        false,
+        &SnapshotExecutionOptions {
+            catalog_dir: catalog_dir.to_str().unwrap(),
+            catalog_name: Some("CancelTest"),
+            replicate_to_nas: true,
+            nas_target_root: nas_dir.to_str().unwrap(),
+            compression_level: 1,
+            enforce_process_check: false,
+        },
         &cancel_nas,
         move |ev| {
             if ev.phase == "ReplicatingToNAS" {
@@ -232,12 +236,14 @@ fn test_deferred_replicate_archive_to_nas_and_idempotent_skip() {
     // 1. Create a local-only snapshot (simulating offline travel snapshot)
     let no_cancel = AtomicBool::new(false);
     let snap = execute_snapshot_cancellable(
-        catalog_dir.to_str().unwrap(),
-        Some("DeferredCat"),
-        false, // local only
-        nas_root.to_str().unwrap(),
-        1,
-        false,
+        &SnapshotExecutionOptions {
+            catalog_dir: catalog_dir.to_str().unwrap(),
+            catalog_name: Some("DeferredCat"),
+            replicate_to_nas: false, // local only
+            nas_target_root: nas_root.to_str().unwrap(),
+            compression_level: 1,
+            enforce_process_check: false,
+        },
         &no_cancel,
         |_| {},
     )

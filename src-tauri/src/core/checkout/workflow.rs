@@ -3,7 +3,7 @@ use super::lease::{
     write_local_sync_state, LAST_CHECKIN_FILENAME, LEASE_FILENAME,
 };
 use super::smart_previews::{extract_smart_previews_cancellable, smart_previews_archive_name};
-use crate::core::archiver::execute_snapshot_cancellable;
+use crate::core::archiver::{execute_snapshot_cancellable, SnapshotExecutionOptions};
 use crate::core::io_utils::{compute_file_blake3, read_sidecar_blake3, write_json_atomic};
 use crate::core::process::{is_catalog_locked, is_lightroom_running};
 use crate::core::progress::check_cancelled;
@@ -19,55 +19,50 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+#[derive(Debug, Clone, Copy)]
+pub struct CheckoutOptions<'a> {
+    pub catalog_name: &'a str,
+    pub local_catalog_dir: &'a str,
+    pub nas_target_root: &'a str,
+    pub machine_id: &'a str,
+    pub machine_name: &'a str,
+    pub include_smart_previews: bool,
+    pub note: Option<&'a str>,
+    pub enforce_process_check: bool,
+}
+
 /// Checks out a catalog from the NAS onto this machine with atomic lease acquisition,
 /// fresh-laptop or in-place restore, optional Smart Previews extraction, and automatic
 /// lease rollback on any failure.
-#[allow(clippy::too_many_arguments)]
 pub fn execute_checkout<F>(
-    catalog_name: &str,
-    local_catalog_dir_str: &str,
-    nas_target_root_str: &str,
-    machine_id: &str,
-    machine_name: &str,
-    include_smart_previews: bool,
-    note: Option<&str>,
-    enforce_process_check: bool,
+    opts: &CheckoutOptions<'_>,
     progress_callback: F,
 ) -> Result<CheckoutReport, String>
 where
     F: Fn(ProgressEvent),
 {
     let cancel_flag = AtomicBool::new(false);
-    execute_checkout_cancellable(
-        catalog_name,
-        local_catalog_dir_str,
-        nas_target_root_str,
-        machine_id,
-        machine_name,
-        include_smart_previews,
-        note,
-        enforce_process_check,
-        &cancel_flag,
-        progress_callback,
-    )
+    execute_checkout_cancellable(opts, &cancel_flag, progress_callback)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn execute_checkout_cancellable<F>(
-    catalog_name: &str,
-    local_catalog_dir_str: &str,
-    nas_target_root_str: &str,
-    machine_id: &str,
-    machine_name: &str,
-    include_smart_previews: bool,
-    note: Option<&str>,
-    enforce_process_check: bool,
+    opts: &CheckoutOptions<'_>,
     cancel_flag: &AtomicBool,
     progress_callback: F,
 ) -> Result<CheckoutReport, String>
 where
     F: Fn(ProgressEvent),
 {
+    let CheckoutOptions {
+        catalog_name,
+        local_catalog_dir: local_catalog_dir_str,
+        nas_target_root: nas_target_root_str,
+        machine_id,
+        machine_name,
+        include_smart_previews,
+        note,
+        enforce_process_check,
+    } = *opts;
     check_cancelled(cancel_flag)?;
     let nas_root = Path::new(nas_target_root_str);
     if !nas_root.exists() {
@@ -259,55 +254,50 @@ where
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct CheckinOptions<'a> {
+    pub catalog_dir: &'a str,
+    pub catalog_name: &'a str,
+    pub nas_target_root: &'a str,
+    pub machine_id: &'a str,
+    pub machine_name: &'a str,
+    pub compression_level: i32,
+    pub force_overwrite: bool,
+    pub enforce_process_check: bool,
+}
+
 /// Checks a leased catalog back into the NAS: verifies lease ownership, checks for
 /// divergence conflicts, snapshots + replicates to NAS, writes `last_checkin.json`,
 /// removes `checkout_lease.json`, and updates local sync state.
-#[allow(clippy::too_many_arguments)]
 pub fn execute_checkin<F>(
-    catalog_dir_str: &str,
-    catalog_name: &str,
-    nas_target_root_str: &str,
-    machine_id: &str,
-    machine_name: &str,
-    compression_level: i32,
-    force_overwrite: bool,
-    enforce_process_check: bool,
+    opts: &CheckinOptions<'_>,
     progress_callback: F,
 ) -> Result<CheckinReport, String>
 where
     F: Fn(ProgressEvent),
 {
     let cancel_flag = AtomicBool::new(false);
-    execute_checkin_cancellable(
-        catalog_dir_str,
-        catalog_name,
-        nas_target_root_str,
-        machine_id,
-        machine_name,
-        compression_level,
-        force_overwrite,
-        enforce_process_check,
-        &cancel_flag,
-        progress_callback,
-    )
+    execute_checkin_cancellable(opts, &cancel_flag, progress_callback)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn execute_checkin_cancellable<F>(
-    catalog_dir_str: &str,
-    catalog_name: &str,
-    nas_target_root_str: &str,
-    machine_id: &str,
-    machine_name: &str,
-    compression_level: i32,
-    force_overwrite: bool,
-    enforce_process_check: bool,
+    opts: &CheckinOptions<'_>,
     cancel_flag: &AtomicBool,
     progress_callback: F,
 ) -> Result<CheckinReport, String>
 where
     F: Fn(ProgressEvent),
 {
+    let CheckinOptions {
+        catalog_dir: catalog_dir_str,
+        catalog_name,
+        nas_target_root: nas_target_root_str,
+        machine_id,
+        machine_name,
+        compression_level,
+        force_overwrite,
+        enforce_process_check,
+    } = *opts;
     check_cancelled(cancel_flag)?;
     let nas_root = Path::new(nas_target_root_str);
     if !nas_root.exists() {
@@ -358,12 +348,14 @@ where
     }
 
     let snapshot_report = execute_snapshot_cancellable(
-        catalog_dir_str,
-        Some(catalog_name),
-        true,
-        nas_target_root_str,
-        compression_level,
-        enforce_process_check,
+        &SnapshotExecutionOptions {
+            catalog_dir: catalog_dir_str,
+            catalog_name: Some(catalog_name),
+            replicate_to_nas: true,
+            nas_target_root: nas_target_root_str,
+            compression_level,
+            enforce_process_check,
+        },
         cancel_flag,
         &progress_callback,
     )?;

@@ -2,7 +2,7 @@ use lightroom_catalog_manager_lib::core::integrity::verify_database_integrity;
 use lightroom_catalog_manager_lib::core::media::{
     build_catalog_media_summary, inspect_catalog_media, normalize_lr_root, remap_catalog_roots,
     stage_catalog_media_cancellable, sync_catalog_media_to_nas_cancellable,
-    write_nas_media_manifest,
+    write_nas_media_manifest, RemapCatalogOptions, ReturnMediaOptions, StageMediaOptions,
 };
 use lightroom_catalog_manager_lib::models::MediaRootLocation;
 use rusqlite::{params, Connection};
@@ -170,15 +170,17 @@ fn test_partial_stage_and_return_sync_with_road_imports_and_deleted_photo_notice
     // 2a. Pre-stage test (`skip_remap = true`): copies files without remapping catalog
     let cancel = AtomicBool::new(false);
     let prestage_report = stage_catalog_media_cancellable(
-        &catalog_dir,
-        "TravelTest",
-        &nas_photos.to_string_lossy(),
-        &ssd_photos.to_string_lossy(),
-        &["2026/2026-03-13_Backyard/raw".to_string()],
-        4,
-        false,
-        true, // skip_remap = true (Desktop wired pre-stage)
-        false,
+        &StageMediaOptions {
+            catalog_dir: &catalog_dir,
+            catalog_name: "TravelTest",
+            nas_photo_root: &nas_photos.to_string_lossy(),
+            ssd_photo_root: &ssd_photos.to_string_lossy(),
+            selected_folders: &["2026/2026-03-13_Backyard/raw".to_string()],
+            worker_count: 4,
+            verify_blake3: false,
+            skip_remap: true, // skip_remap = true (Desktop wired pre-stage)
+            enforce_process_check: false,
+        },
         &cancel,
         |_| {},
     )
@@ -189,15 +191,17 @@ fn test_partial_stage_and_return_sync_with_road_imports_and_deleted_photo_notice
 
     // 2b. Partial Stage on Laptop (`skip_remap = false`): skips all 3 pre-staged files and remaps!
     let stage_report = stage_catalog_media_cancellable(
-        &catalog_dir,
-        "TravelTest",
-        &nas_photos.to_string_lossy(),
-        &ssd_photos.to_string_lossy(),
-        &["2026/2026-03-13_Backyard/raw".to_string()],
-        4,
-        true, // exercise BLAKE3 verify path
-        false,
-        false,
+        &StageMediaOptions {
+            catalog_dir: &catalog_dir,
+            catalog_name: "TravelTest",
+            nas_photo_root: &nas_photos.to_string_lossy(),
+            ssd_photo_root: &ssd_photos.to_string_lossy(),
+            selected_folders: &["2026/2026-03-13_Backyard/raw".to_string()],
+            worker_count: 4,
+            verify_blake3: true, // exercise BLAKE3 verify path
+            skip_remap: false,
+            enforce_process_check: false,
+        },
         &cancel,
         |_| {},
     )
@@ -262,13 +266,15 @@ fn test_partial_stage_and_return_sync_with_road_imports_and_deleted_photo_notice
 
     // 4. Return sync (SSD -> NAS) & remap all SSD roots back to NAS
     let return_report = sync_catalog_media_to_nas_cancellable(
-        &catalog_dir,
-        "TravelTest",
-        &nas_photos.to_string_lossy(),
-        &ssd_photos.to_string_lossy(),
-        4,
-        false, // fast mode
-        false,
+        &ReturnMediaOptions {
+            catalog_dir: &catalog_dir,
+            catalog_name: "TravelTest",
+            nas_photo_root: &nas_photos.to_string_lossy(),
+            ssd_photo_root: &ssd_photos.to_string_lossy(),
+            worker_count: 4,
+            verify_blake3: false, // fast mode
+            enforce_process_check: false,
+        },
         &cancel,
         |_| {},
     )
@@ -340,15 +346,15 @@ fn test_mixed_root_collision_merge_in_remap() {
         );
     }
 
-    let rep = remap_catalog_roots(
-        &catalog_dir,
-        "MixedRoot",
-        &lrcat_path,
-        "D:\\Photos",
-        "Z:\\Photos",
-        None,
-        false,
-    )
+    let rep = remap_catalog_roots(&RemapCatalogOptions {
+        catalog_dir: &catalog_dir,
+        catalog_name: "MixedRoot",
+        lrcat_path: &lrcat_path,
+        from_root: "D:\\Photos",
+        to_root: "Z:\\Photos",
+        only_root_ids: None,
+        enforce_process_check: false,
+    })
     .expect("merge mixed roots");
 
     assert_eq!(rep.roots_merged, 1);
@@ -408,15 +414,15 @@ fn test_multi_root_duplicate_raw_name_case_insensitive_remap_and_backup() {
         );
     }
 
-    let rep = remap_catalog_roots(
-        &catalog_dir,
-        "MultiRoot",
-        &lrcat_path,
-        "Z:\\Photos",
-        "E:\\TravelPhotos",
-        None,
-        false,
-    )
+    let rep = remap_catalog_roots(&RemapCatalogOptions {
+        catalog_dir: &catalog_dir,
+        catalog_name: "MultiRoot",
+        lrcat_path: &lrcat_path,
+        from_root: "Z:\\Photos",
+        to_root: "E:\\TravelPhotos",
+        only_root_ids: None,
+        enforce_process_check: false,
+    })
     .expect("case-insensitive multi-root remap should succeed");
 
     assert_eq!(rep.roots_remapped, 2);

@@ -12,8 +12,8 @@ const projectRoot = path.resolve(__dirname, "..");
 const isWindows = process.platform === "win32";
 const npmBin = isWindows ? "npm.cmd" : "npm";
 
-// Ratcheted ceiling for `#[allow(clippy::too_many_arguments)]` in src-tauri/src (ratcheted to 0 in Phase 3)
-const MAX_TOO_MANY_ARGS_ALLOWS = 10;
+// Hard ceiling for `#[allow(clippy::too_many_arguments)]` in src-tauri/src (zero tolerance)
+const MAX_TOO_MANY_ARGS_ALLOWS = 0;
 const FILE_LINE_WARNING_BUDGET = 450;
 
 function runStep(label, command, args) {

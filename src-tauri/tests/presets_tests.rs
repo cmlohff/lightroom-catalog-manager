@@ -3,7 +3,7 @@ use lightroom_catalog_manager_lib::core::presets::{
     compute_presets_diff, conflict_sibling_key, list_presets_rollbacks,
     load_local_presets_sync_state, load_presets_manifest, pull_presets_from_nas_with_guard,
     push_presets_to_nas, restore_presets_rollback_with_guard, scan_local_presets,
-    GLOBAL_PRESETS_DIR_NAME, LATEST_MANIFEST_FILENAME, MACHINE_PREFS_DIR_NAME,
+    PresetsPullOptions, GLOBAL_PRESETS_DIR_NAME, LATEST_MANIFEST_FILENAME, MACHINE_PREFS_DIR_NAME,
     PRESETS_BACKUPS_DIR_NAME,
 };
 use lightroom_catalog_manager_lib::core::scanner::scan_catalogs_in_root;
@@ -270,12 +270,14 @@ fn test_three_way_diff_classification_offline_and_uninitialized() {
 
     // Laptop pulls initial baseline -> Synced
     pull_presets_from_nas_with_guard(
-        &laptop,
-        &nas_root,
-        &laptop_state,
-        PullMode::SafeMerge,
-        &laptop_settings,
-        false,
+        &PresetsPullOptions {
+            appdata_root: &laptop,
+            nas_root: &nas_root,
+            state_dir: &laptop_state,
+            mode: PullMode::SafeMerge,
+            settings: &laptop_settings,
+            enforce_process_check: false,
+        },
         &cancel,
         |_| {},
     )
@@ -324,12 +326,14 @@ fn test_pull_safe_merge_vs_mirror_nas_conflicts_and_rollback_restore() {
         .unwrap();
 
     pull_presets_from_nas_with_guard(
-        &laptop,
-        &nas_root,
-        &laptop_state,
-        PullMode::SafeMerge,
-        &laptop_settings,
-        false,
+        &PresetsPullOptions {
+            appdata_root: &laptop,
+            nas_root: &nas_root,
+            state_dir: &laptop_state,
+            mode: PullMode::SafeMerge,
+            settings: &laptop_settings,
+            enforce_process_check: false,
+        },
         &cancel,
         |_| {},
     )
@@ -347,12 +351,14 @@ fn test_pull_safe_merge_vs_mirror_nas_conflicts_and_rollback_restore() {
 
     // 1. Pull in SafeMerge mode
     let pull_safe = pull_presets_from_nas_with_guard(
-        &laptop,
-        &nas_root,
-        &laptop_state,
-        PullMode::SafeMerge,
-        &laptop_settings,
-        false,
+        &PresetsPullOptions {
+            appdata_root: &laptop,
+            nas_root: &nas_root,
+            state_dir: &laptop_state,
+            mode: PullMode::SafeMerge,
+            settings: &laptop_settings,
+            enforce_process_check: false,
+        },
         &cancel,
         |_| {},
     )
@@ -434,12 +440,14 @@ fn test_pull_safe_merge_vs_mirror_nas_conflicts_and_rollback_restore() {
     );
 
     let pull_mirror = pull_presets_from_nas_with_guard(
-        &laptop2,
-        &nas_root,
-        &laptop2_state,
-        PullMode::MirrorNas,
-        &laptop_settings,
-        false,
+        &PresetsPullOptions {
+            appdata_root: &laptop2,
+            nas_root: &nas_root,
+            state_dir: &laptop2_state,
+            mode: PullMode::MirrorNas,
+            settings: &laptop_settings,
+            enforce_process_check: false,
+        },
         &cancel,
         |_| {},
     )

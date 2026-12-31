@@ -15,6 +15,17 @@ pub struct RemapReport {
     pub pre_remap_backup_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct RemapCatalogOptions<'a> {
+    pub catalog_dir: &'a Path,
+    pub catalog_name: &'a str,
+    pub lrcat_path: &'a Path,
+    pub from_root: &'a str,
+    pub to_root: &'a str,
+    pub only_root_ids: Option<&'a HashSet<i64>>,
+    pub enforce_process_check: bool,
+}
+
 /// Safely rewrites matching `AgLibraryRootFolder.absolutePath` prefixes inside `lrcat_path`.
 /// - Enforces Lightroom closed & no `.lrcat.lock` (when `enforce_process_check` is true).
 /// - Runs `PRAGMA integrity_check` before and after mutation.
@@ -22,16 +33,16 @@ pub struct RemapReport {
 /// - Automatically merges `AgLibraryFolder` / `AgLibraryFile` rows if the target `absolutePath`
 ///   already exists in `AgLibraryRootFolder` (mixed-root catalogs).
 /// - Restores the safety backup automatically if any SQLite error or post-check fails.
-#[allow(clippy::too_many_arguments)]
-pub fn remap_catalog_roots(
-    catalog_dir: &Path,
-    catalog_name: &str,
-    lrcat_path: &Path,
-    from_root: &str,
-    to_root: &str,
-    only_root_ids: Option<&HashSet<i64>>,
-    enforce_process_check: bool,
-) -> Result<RemapReport, String> {
+pub fn remap_catalog_roots(opts: &RemapCatalogOptions<'_>) -> Result<RemapReport, String> {
+    let RemapCatalogOptions {
+        catalog_dir,
+        catalog_name,
+        lrcat_path,
+        from_root,
+        to_root,
+        only_root_ids,
+        enforce_process_check,
+    } = *opts;
     let from_prefix = normalize_lr_root(from_root);
     let to_prefix = normalize_lr_root(to_root);
 

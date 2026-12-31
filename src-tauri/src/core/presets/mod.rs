@@ -26,4 +26,7 @@ pub use rollback::{
     create_local_presets_rollback, create_local_presets_rollback_scoped, list_presets_rollbacks,
     restore_presets_rollback, restore_presets_rollback_with_guard,
 };
-pub use sync::{pull_presets_from_nas, pull_presets_from_nas_with_guard, push_presets_to_nas};
+pub use sync::{
+    pull_presets_from_nas, pull_presets_from_nas_with_guard, push_presets_to_nas,
+    PresetsPullOptions,
+};

@@ -3,7 +3,7 @@ use lightroom_catalog_manager_lib::core::archiver::execute_snapshot;
 use lightroom_catalog_manager_lib::core::checkout::{
     bundle_smart_previews, check_checkin_conflicts, execute_checkin, execute_checkout,
     execute_pull_checkin, force_release_lease, read_last_checkin, read_local_sync_state,
-    read_nas_lease, LEASE_FILENAME,
+    read_nas_lease, CheckinOptions, CheckoutOptions, LEASE_FILENAME,
 };
 use lightroom_catalog_manager_lib::core::scanner::scan_catalogs_in_root;
 use lightroom_catalog_manager_lib::models::{CheckoutStatus, SnapshotRequest};
@@ -88,14 +88,16 @@ fn test_atomic_lease_creation_and_second_machine_rejection() {
     // Laptop 1 checks out atomically
     let laptop1_cat = laptop1_root.join("Master");
     let co1 = execute_checkout(
-        "Master",
-        laptop1_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "laptop-1-uuid",
-        "Travel-Laptop-1",
-        false,
-        Some("AirVenture 2026"),
-        false,
+        &CheckoutOptions {
+            catalog_name: "Master",
+            local_catalog_dir: laptop1_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-1-uuid",
+            machine_name: "Travel-Laptop-1",
+            include_smart_previews: false,
+            note: Some("AirVenture 2026"),
+            enforce_process_check: false,
+        },
         |_| {},
     )
     .expect("First checkout must succeed");
@@ -107,14 +109,16 @@ fn test_atomic_lease_creation_and_second_machine_rejection() {
     // Laptop 2 attempts to check out the same catalog -> MUST be rejected with owner info
     let laptop2_cat = laptop2_root.join("Master");
     let co2 = execute_checkout(
-        "Master",
-        laptop2_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "laptop-2-uuid",
-        "Travel-Laptop-2",
-        false,
-        None,
-        false,
+        &CheckoutOptions {
+            catalog_name: "Master",
+            local_catalog_dir: laptop2_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-2-uuid",
+            machine_name: "Travel-Laptop-2",
+            include_smart_previews: false,
+            note: None,
+            enforce_process_check: false,
+        },
         |_| {},
     );
     assert!(co2.is_err(), "Second concurrent checkout must fail");
@@ -167,14 +171,16 @@ fn test_fresh_laptop_checkout_with_smart_previews_and_nas_discovery() {
     // Fresh laptop checks out including Smart Previews
     let laptop_cat = laptop_root.join("Aviation");
     let checkout = execute_checkout(
-        "Aviation",
-        laptop_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "laptop-uuid",
-        "Road-Laptop",
-        true,
-        Some("Oshkosh Trip"),
-        false,
+        &CheckoutOptions {
+            catalog_name: "Aviation",
+            local_catalog_dir: laptop_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-uuid",
+            machine_name: "Road-Laptop",
+            include_smart_previews: true,
+            note: Some("Oshkosh Trip"),
+            enforce_process_check: false,
+        },
         |_| {},
     )
     .expect("Fresh checkout with Smart Previews must succeed");
@@ -231,14 +237,16 @@ fn test_checkout_rolls_back_nas_lease_on_restore_failure() {
 
     let laptop_cat = laptop_root.join("CorruptTest");
     let res = execute_checkout(
-        "CorruptTest",
-        laptop_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "laptop-uuid",
-        "Road-Laptop",
-        false,
-        None,
-        false,
+        &CheckoutOptions {
+            catalog_name: "CorruptTest",
+            local_catalog_dir: laptop_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-uuid",
+            machine_name: "Road-Laptop",
+            include_smart_previews: false,
+            note: None,
+            enforce_process_check: false,
+        },
         |_| {},
     );
 
@@ -278,14 +286,16 @@ fn test_full_checkin_and_desktop_pull_lifecycle() {
     // 2. Laptop checks out
     let laptop_cat = laptop_root.join("Portfolio");
     execute_checkout(
-        "Portfolio",
-        laptop_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "laptop-id",
-        "MacBook-Win-Bootcamp",
-        false,
-        Some("Trip Edits"),
-        false,
+        &CheckoutOptions {
+            catalog_name: "Portfolio",
+            local_catalog_dir: laptop_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-id",
+            machine_name: "MacBook-Win-Bootcamp",
+            include_smart_previews: false,
+            note: Some("Trip Edits"),
+            enforce_process_check: false,
+        },
         |_| {},
     )
     .unwrap();
@@ -302,14 +312,16 @@ fn test_full_checkin_and_desktop_pull_lifecycle() {
     update_photo_label(&laptop_cat, "Portfolio", "laptop_edited_v2");
     // Ensure timestamp advances by >= 1s if needed? Checkin creates a new snapshot filename
     let checkin = execute_checkin(
-        laptop_cat.to_str().unwrap(),
-        "Portfolio",
-        nas_root.to_str().unwrap(),
-        "laptop-id",
-        "MacBook-Win-Bootcamp",
-        1,
-        false,
-        false,
+        &CheckinOptions {
+            catalog_dir: laptop_cat.to_str().unwrap(),
+            catalog_name: "Portfolio",
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-id",
+            machine_name: "MacBook-Win-Bootcamp",
+            compression_level: 1,
+            force_overwrite: false,
+            enforce_process_check: false,
+        },
         |_| {},
     )
     .expect("Check-in must succeed");
@@ -390,14 +402,16 @@ fn test_checkin_divergence_conflict_detection_and_force_override() {
 
     let laptop_cat = laptop_root.join("ConflictCat");
     execute_checkout(
-        "ConflictCat",
-        laptop_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "laptop-id",
-        "Travel-Laptop",
-        false,
-        None,
-        false,
+        &CheckoutOptions {
+            catalog_name: "ConflictCat",
+            local_catalog_dir: laptop_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-id",
+            machine_name: "Travel-Laptop",
+            include_smart_previews: false,
+            note: None,
+            enforce_process_check: false,
+        },
         |_| {},
     )
     .unwrap();
@@ -417,14 +431,16 @@ fn test_checkin_divergence_conflict_detection_and_force_override() {
 
     // Check-in with force_overwrite = false MUST fail with CONFLICT_DETECTED
     let blocked = execute_checkin(
-        laptop_cat.to_str().unwrap(),
-        "ConflictCat",
-        nas_root.to_str().unwrap(),
-        "laptop-id",
-        "Travel-Laptop",
-        1,
-        false, // force_overwrite
-        false,
+        &CheckinOptions {
+            catalog_dir: laptop_cat.to_str().unwrap(),
+            catalog_name: "ConflictCat",
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-id",
+            machine_name: "Travel-Laptop",
+            compression_level: 1,
+            force_overwrite: false, // force_overwrite
+            enforce_process_check: false,
+        },
         |_| {},
     );
     assert!(blocked.is_err());
@@ -439,14 +455,16 @@ fn test_checkin_divergence_conflict_detection_and_force_override() {
 
     // Check-in with force_overwrite = true MUST succeed
     let forced = execute_checkin(
-        laptop_cat.to_str().unwrap(),
-        "ConflictCat",
-        nas_root.to_str().unwrap(),
-        "laptop-id",
-        "Travel-Laptop",
-        1,
-        true, // force_overwrite
-        false,
+        &CheckinOptions {
+            catalog_dir: laptop_cat.to_str().unwrap(),
+            catalog_name: "ConflictCat",
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-id",
+            machine_name: "Travel-Laptop",
+            compression_level: 1,
+            force_overwrite: true, // force_overwrite
+            enforce_process_check: false,
+        },
         |_| {},
     );
     assert!(forced.is_ok(), "Forced check-in must succeed: {:?}", forced.err());
@@ -475,14 +493,16 @@ fn test_force_release_lease_recovery() {
 
     let laptop_cat = laptop_root.join("LostLaptop");
     execute_checkout(
-        "LostLaptop",
-        laptop_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "lost-laptop-id",
-        "Lost-Laptop",
-        false,
-        None,
-        false,
+        &CheckoutOptions {
+            catalog_name: "LostLaptop",
+            local_catalog_dir: laptop_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "lost-laptop-id",
+            machine_name: "Lost-Laptop",
+            include_smart_previews: false,
+            note: None,
+            enforce_process_check: false,
+        },
         |_| {},
     )
     .unwrap();
@@ -521,14 +541,16 @@ fn test_create_snapshot_guardrail_blocks_checked_out_elsewhere() {
     // Laptop checks out the catalog
     let laptop_cat = laptop_root.join("Guarded");
     execute_checkout(
-        "Guarded",
-        laptop_cat.to_str().unwrap(),
-        nas_root.to_str().unwrap(),
-        "laptop-id",
-        "Field-Laptop",
-        false,
-        None,
-        false,
+        &CheckoutOptions {
+            catalog_name: "Guarded",
+            local_catalog_dir: laptop_cat.to_str().unwrap(),
+            nas_target_root: nas_root.to_str().unwrap(),
+            machine_id: "laptop-id",
+            machine_name: "Field-Laptop",
+            include_smart_previews: false,
+            note: None,
+            enforce_process_check: false,
+        },
         |_| {},
     )
     .unwrap();

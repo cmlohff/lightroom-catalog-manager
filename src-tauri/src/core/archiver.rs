@@ -256,6 +256,16 @@ where
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct SnapshotExecutionOptions<'a> {
+    pub catalog_dir: &'a str,
+    pub catalog_name: Option<&'a str>,
+    pub replicate_to_nas: bool,
+    pub nas_target_root: &'a str,
+    pub compression_level: i32,
+    pub enforce_process_check: bool,
+}
+
 pub fn execute_snapshot<F>(
     catalog_dir_str: &str,
     catalog_name: Option<&str>,
@@ -270,31 +280,35 @@ where
 {
     let cancel_flag = AtomicBool::new(false);
     execute_snapshot_cancellable(
-        catalog_dir_str,
-        catalog_name,
-        replicate_to_nas,
-        nas_target_root,
-        compression_level,
-        enforce_process_check,
+        &SnapshotExecutionOptions {
+            catalog_dir: catalog_dir_str,
+            catalog_name,
+            replicate_to_nas,
+            nas_target_root,
+            compression_level,
+            enforce_process_check,
+        },
         &cancel_flag,
         progress_callback,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn execute_snapshot_cancellable<F>(
-    catalog_dir_str: &str,
-    catalog_name: Option<&str>,
-    replicate_to_nas: bool,
-    nas_target_root: &str,
-    compression_level: i32,
-    enforce_process_check: bool,
+    opts: &SnapshotExecutionOptions<'_>,
     cancel_flag: &AtomicBool,
     progress_callback: F,
 ) -> Result<SnapshotReport, String>
 where
     F: Fn(ProgressEvent),
 {
+    let SnapshotExecutionOptions {
+        catalog_dir: catalog_dir_str,
+        catalog_name,
+        replicate_to_nas,
+        nas_target_root,
+        compression_level,
+        enforce_process_check,
+    } = *opts;
     let start_time = Instant::now();
     check_cancelled(cancel_flag)?;
 

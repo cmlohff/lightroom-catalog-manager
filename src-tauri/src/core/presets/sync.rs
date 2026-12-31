@@ -294,6 +294,16 @@ where
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct PresetsPullOptions<'a> {
+    pub appdata_root: &'a Path,
+    pub nas_root: &'a Path,
+    pub state_dir: &'a Path,
+    pub mode: PullMode,
+    pub settings: &'a AppSettings,
+    pub enforce_process_check: bool,
+}
+
 /// Pulls global presets from `<nas_root>\_global_presets\` and applies a 3-way merge.
 /// Refuses to run if Lightroom Classic or Photoshop is running.
 pub fn pull_presets_from_nas<F>(
@@ -309,31 +319,35 @@ where
     F: Fn(ProgressEvent),
 {
     pull_presets_from_nas_with_guard(
-        appdata_root,
-        nas_root,
-        state_dir,
-        mode,
-        settings,
-        true,
+        &PresetsPullOptions {
+            appdata_root,
+            nas_root,
+            state_dir,
+            mode,
+            settings,
+            enforce_process_check: true,
+        },
         cancel_flag,
         progress_cb,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn pull_presets_from_nas_with_guard<F>(
-    appdata_root: &Path,
-    nas_root: &Path,
-    state_dir: &Path,
-    mode: PullMode,
-    settings: &AppSettings,
-    enforce_process_check: bool,
+    opts: &PresetsPullOptions<'_>,
     cancel_flag: &AtomicBool,
     progress_cb: F,
 ) -> Result<PresetsPullReport, String>
 where
     F: Fn(ProgressEvent),
 {
+    let PresetsPullOptions {
+        appdata_root,
+        nas_root,
+        state_dir,
+        mode,
+        settings,
+        enforce_process_check,
+    } = *opts;
     check_cancelled(cancel_flag)?;
     if enforce_process_check {
         if let Some(app) = is_adobe_editing_app_running() {
