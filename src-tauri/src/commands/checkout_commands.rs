@@ -290,6 +290,7 @@ pub async fn checkout_catalog(
                 &request.stage_folders,
                 settings.media_transfer_workers,
                 request.verify_blake3,
+                false,
                 true,
                 &cancel_flag,
                 |ev| {

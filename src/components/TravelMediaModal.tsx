@@ -63,6 +63,7 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
   const [activeTab, setActiveTab] = useState<"stage" | "return">("stage");
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(new Set());
   const [verifyBlake3, setVerifyBlake3] = useState(false);
+  const [skipRemap, setSkipRemap] = useState(false);
 
   const [stageReport, setStageReport] = useState<StageMediaReport | null>(null);
   const [returnReport, setReturnReport] = useState<ReturnMediaReport | null>(null);
@@ -180,6 +181,7 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
             selected_folders: folders,
             ssd_photo_root_override: ssdRootOverride.trim() || undefined,
             verify_blake3: verifyBlake3,
+            skip_remap: skipRemap,
           },
           onProgress,
         );
@@ -482,6 +484,29 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
                         </AlertDescription>
                       </Alert>
                     )}
+
+                    <div className="flex items-start gap-2.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
+                      <Checkbox
+                        id="travelSkipRemap"
+                        checked={skipRemap}
+                        disabled={running}
+                        onCheckedChange={(c) => setSkipRemap(c === true)}
+                        className="mt-0.5"
+                      />
+                      <div className="space-y-0.5">
+                        <Label
+                          htmlFor="travelSkipRemap"
+                          className="cursor-pointer text-xs font-semibold text-foreground"
+                        >
+                          Copy RAWs only (keep this PC&apos;s catalog mapped to NAS)
+                        </Label>
+                        <p className="text-[11px] text-muted-foreground">
+                          Ideal for pre-staging an external SSD on a wired Desktop before checking
+                          out on a WiFi Laptop—your Laptop will skip already-copied files and remap
+                          instantly.
+                        </p>
+                      </div>
+                    </div>
                   </>
                 )}
 
@@ -494,8 +519,15 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
                     <AlertDescription className="text-xs">
                       Copied <strong>{stageReport.files_copied}</strong> file(s) (
                       {formatBytes(stageReport.bytes_copied)}), skipped {stageReport.files_skipped}{" "}
-                      already on SSD, and remapped <strong>{stageReport.roots_remapped}</strong>{" "}
-                      catalog root(s) to SSD.
+                      already on SSD
+                      {stageReport.roots_remapped > 0 ? (
+                        <>
+                          , and remapped <strong>{stageReport.roots_remapped}</strong> catalog
+                          root(s) to SSD.
+                        </>
+                      ) : (
+                        <> (this PC&apos;s catalog was left mapped to NAS).</>
+                      )}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -693,9 +725,9 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
                   onClick={() => void handleStage()}
                 >
                   <ArrowDownToLine className="size-4" strokeWidth={1.75} />
-                  Stage{" "}
-                  {selectedFolders.size > 0 ? `${selectedFolders.size} Folder(s)` : "Selected"}{" "}
-                  &amp; Remap
+                  {skipRemap
+                    ? `Copy ${selectedFolders.size > 0 ? `${selectedFolders.size} Folder(s)` : "Selected"} Only`
+                    : `Stage ${selectedFolders.size > 0 ? `${selectedFolders.size} Folder(s)` : "Selected"} & Remap`}
                 </Button>
               ) : (
                 <Button

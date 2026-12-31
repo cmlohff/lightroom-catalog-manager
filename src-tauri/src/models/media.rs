@@ -98,6 +98,10 @@ pub struct StageMediaRequest {
     pub ssd_photo_root_override: Option<String>,
     #[serde(default)]
     pub verify_blake3: bool,
+    /// When true, copies selected RAWs from NAS -> SSD without modifying this PC's `.lrcat`
+    /// (useful for pre-staging an external SSD on a wired Desktop before checking out on a WiFi Laptop).
+    #[serde(default)]
+    pub skip_remap: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

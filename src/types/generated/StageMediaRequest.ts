@@ -4,4 +4,9 @@ export type StageMediaRequest = { operation_id?: string | null, catalog_dir: str
 /**
  * Relative folder paths (matching `MediaFolderInfo.relative_path`) to copy NAS -> SSD & remap.
  */
-selected_folders: Array<string>, ssd_photo_root_override?: string | null, verify_blake3: boolean, };
+selected_folders: Array<string>, ssd_photo_root_override?: string | null, verify_blake3: boolean, 
+/**
+ * When true, copies selected RAWs from NAS -> SSD without modifying this PC's `.lrcat`
+ * (useful for pre-staging an external SSD on a wired Desktop before checking out on a WiFi Laptop).
+ */
+skip_remap: boolean, };

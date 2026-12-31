@@ -167,8 +167,27 @@ fn test_partial_stage_and_return_sync_with_road_imports_and_deleted_photo_notice
     assert_eq!(manifest_summary.source, "nas_manifest");
     assert_eq!(manifest_summary.folders.len(), 2);
 
-    // 2. Partial Stage: ONLY stage 2026/2026-03-13_Backyard/raw (leave E-4B on NAS!)
+    // 2a. Pre-stage test (`skip_remap = true`): copies files without remapping catalog
     let cancel = AtomicBool::new(false);
+    let prestage_report = stage_catalog_media_cancellable(
+        &catalog_dir,
+        "TravelTest",
+        &nas_photos.to_string_lossy(),
+        &ssd_photos.to_string_lossy(),
+        &["2026/2026-03-13_Backyard/raw".to_string()],
+        4,
+        false,
+        true, // skip_remap = true (Desktop wired pre-stage)
+        false,
+        &cancel,
+        |_| {},
+    )
+    .expect("pre-stage without remap");
+    assert_eq!(prestage_report.files_copied, 3);
+    assert_eq!(prestage_report.roots_remapped, 0);
+    assert!(prestage_report.pre_remap_backup_path.is_none());
+
+    // 2b. Partial Stage on Laptop (`skip_remap = false`): skips all 3 pre-staged files and remaps!
     let stage_report = stage_catalog_media_cancellable(
         &catalog_dir,
         "TravelTest",
@@ -178,14 +197,15 @@ fn test_partial_stage_and_return_sync_with_road_imports_and_deleted_photo_notice
         4,
         true, // exercise BLAKE3 verify path
         false,
+        false,
         &cancel,
         |_| {},
     )
     .expect("stage partial folder");
 
     assert_eq!(stage_report.folders_staged, 1);
-    assert_eq!(stage_report.files_copied, 3); // 2 NEFs + 1 XMP
-    assert_eq!(stage_report.files_skipped, 0);
+    assert_eq!(stage_report.files_copied, 0); // all 3 already pre-staged on SSD!
+    assert_eq!(stage_report.files_skipped, 3);
     assert_eq!(stage_report.roots_remapped, 1);
     assert!(stage_report.pre_remap_backup_path.is_some());
     assert!(ssd_photos

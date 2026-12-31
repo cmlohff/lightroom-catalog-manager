@@ -135,6 +135,7 @@ pub fn stage_catalog_media_cancellable<F>(
     selected_folders: &[String],
     worker_count: u32,
     verify_blake3: bool,
+    skip_remap: bool,
     enforce_process_check: bool,
     cancel_flag: &AtomicBool,
     progress_callback: F,
@@ -240,23 +241,31 @@ where
     )?;
 
     check_cancelled(cancel_flag)?;
-    progress_callback(ProgressEvent {
-        phase: "RemappingCatalog".to_string(),
-        bytes_processed: transfer_stats.bytes_copied,
-        total_bytes: transfer_stats.bytes_copied,
-        rate_mb_s: 0.0,
-        message: "Updating catalog root paths to Travel SSD...".to_string(),
-    });
+    let (roots_remapped, pre_remap_backup_path) = if skip_remap {
+        (0, None)
+    } else {
+        progress_callback(ProgressEvent {
+            phase: "RemappingCatalog".to_string(),
+            bytes_processed: transfer_stats.bytes_copied,
+            total_bytes: transfer_stats.bytes_copied,
+            rate_mb_s: 0.0,
+            message: "Updating catalog root paths to Travel SSD...".to_string(),
+        });
 
-    let remap_report = remap_catalog_roots(
-        catalog_dir,
-        catalog_name,
-        &lrcat_path,
-        nas_photo_root,
-        ssd_photo_root,
-        Some(&staged_root_ids),
-        enforce_process_check,
-    )?;
+        let remap_report = remap_catalog_roots(
+            catalog_dir,
+            catalog_name,
+            &lrcat_path,
+            nas_photo_root,
+            ssd_photo_root,
+            Some(&staged_root_ids),
+            enforce_process_check,
+        )?;
+        (
+            remap_report.roots_remapped,
+            remap_report.pre_remap_backup_path,
+        )
+    };
 
     Ok(StageMediaReport {
         catalog_name: catalog_name.to_string(),
@@ -264,8 +273,8 @@ where
         files_copied: transfer_stats.files_copied,
         files_skipped: transfer_stats.files_skipped,
         bytes_copied: transfer_stats.bytes_copied,
-        roots_remapped: remap_report.roots_remapped,
-        pre_remap_backup_path: remap_report.pre_remap_backup_path,
+        roots_remapped,
+        pre_remap_backup_path,
         verified_blake3: verify_blake3,
         warning: None,
     })

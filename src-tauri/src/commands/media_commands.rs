@@ -85,6 +85,7 @@ pub async fn stage_catalog_media(
             &request.selected_folders,
             worker_count,
             request.verify_blake3,
+            request.skip_remap,
             true,
             &cancel_flag,
             |ev| {
@@ -108,10 +109,17 @@ pub async fn stage_catalog_media(
                     bytes_processed: rep.bytes_copied,
                     total_bytes: rep.bytes_copied,
                     rate_mb_s: 0.0,
-                    message: format!(
-                        "Staged {} file(s) and remapped {} root(s) to Travel SSD.",
-                        rep.files_copied, rep.roots_remapped
-                    ),
+                    message: if request.skip_remap {
+                        format!(
+                            "Pre-staged {} file(s) to Travel SSD (this PC's catalog left mapped to NAS).",
+                            rep.files_copied
+                        )
+                    } else {
+                        format!(
+                            "Staged {} file(s) and remapped {} root(s) to Travel SSD.",
+                            rep.files_copied, rep.roots_remapped
+                        )
+                    },
                 });
             }
             Err(e) if e == OPERATION_CANCELLED => {

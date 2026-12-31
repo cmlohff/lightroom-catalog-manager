@@ -9,12 +9,74 @@ use crate::models::{
 };
 use chrono::Utc;
 use rusqlite::{Connection, OpenFlags};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub const MEDIA_MANIFEST_FILENAME: &str = "media_manifest.json";
+
+#[derive(Debug, Clone)]
+struct DirFileMeta {
+    original_name: String,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+/// Lists a directory in a single OS/SMB pass (on Windows `FindNextFileW` returns size & mtime
+/// inline without extra per-file SMB round-trips).
+fn scan_dir_entries(dir: &Path) -> HashMap<String, DirFileMeta> {
+    let mut map = HashMap::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return map;
+    };
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else {
+            continue;
+        };
+        let meta = entry.metadata().ok();
+        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let modified = meta.and_then(|m| m.modified().ok());
+        map.insert(
+            name.to_ascii_lowercase(),
+            DirFileMeta {
+                original_name: name,
+                size,
+                modified,
+            },
+        );
+    }
+    map
+}
+
+fn is_dir_entry_up_to_date(
+    src: Option<&DirFileMeta>,
+    dest: Option<&DirFileMeta>,
+    is_sidecar: bool,
+) -> bool {
+    let (Some(s), Some(d)) = (src, dest) else {
+        return false;
+    };
+    if s.size != d.size {
+        return false;
+    }
+    if is_sidecar {
+        if let (Some(src_mod), Some(dest_mod)) = (s.modified, d.modified) {
+            if let Ok(diff) = src_mod.duration_since(dest_mod) {
+                if diff > Duration::from_secs(2) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
 
 #[derive(Debug, Clone)]
 pub struct TrackedFileEntry {
@@ -157,8 +219,10 @@ pub fn read_catalog_folders_and_files(
         })
         .map_err(|e| format!("Failed to iterate catalog files: {}", e))?;
 
-    // Track per-folder lowercase filenames to avoid duplicate sidecars
+    // Track per-folder lowercase filenames and cache a single read_dir per folder
+    // so undeclared `.xmp` detection does 1 SMB directory listing per folder instead of 1 stat per photo.
     let mut seen_per_folder: BTreeMap<i64, HashSet<String>> = BTreeMap::new();
+    let mut dir_cache: BTreeMap<i64, HashMap<String, DirFileMeta>> = BTreeMap::new();
 
     for row in file_rows {
         let (folder_id, base_name, extension, sidecar_csv) =
@@ -195,15 +259,16 @@ pub fn read_catalog_folders_and_files(
             }
         }
 
-        // Also detect undeclared `.xmp` sidecar sitting next to the RAW on disk
-        let xmp_name = format!("{}.xmp", base_name);
-        if !seen.contains(&xmp_name.to_ascii_lowercase()) {
-            let folder_os = lr_path_to_os_path(&entry.full_lr_path);
-            let candidate = folder_os.join(&xmp_name);
-            if candidate.is_file() {
-                seen.insert(xmp_name.to_ascii_lowercase());
+        // Also detect undeclared `.xmp` sidecar sitting next to the RAW on disk via cached read_dir
+        let xmp_lower = format!("{}.xmp", base_name).to_ascii_lowercase();
+        if !seen.contains(&xmp_lower) {
+            let dir_files = dir_cache
+                .entry(folder_id)
+                .or_insert_with(|| scan_dir_entries(&lr_path_to_os_path(&entry.full_lr_path)));
+            if let Some(found) = dir_files.get(&xmp_lower) {
+                seen.insert(xmp_lower);
                 entry.files.push(TrackedFileEntry {
-                    filename: xmp_name,
+                    filename: found.original_name.clone(),
                     is_sidecar: true,
                 });
             }
@@ -281,11 +346,15 @@ pub fn build_catalog_media_summary(
         let mut missing_at_dest_bytes = 0u64;
 
         let src_dir = lr_path_to_os_path(&entry.full_lr_path);
-        let dest_dir = match entry.root_location {
+        let src_entries = scan_dir_entries(&src_dir);
+        let dest_entries = match entry.root_location {
             MediaRootLocation::Nas => {
                 has_nas_folders = true;
                 if ssd_root_reachable {
-                    Some(join_root_and_relative(ssd_root_os, &entry.relative_path))
+                    Some(scan_dir_entries(&join_root_and_relative(
+                        ssd_root_os,
+                        &entry.relative_path,
+                    )))
                 } else {
                     None
                 }
@@ -293,7 +362,10 @@ pub fn build_catalog_media_summary(
             MediaRootLocation::Ssd => {
                 has_ssd_folders = true;
                 if nas_root_reachable {
-                    Some(join_root_and_relative(nas_root_os, &entry.relative_path))
+                    Some(scan_dir_entries(&join_root_and_relative(
+                        nas_root_os,
+                        &entry.relative_path,
+                    )))
                 } else {
                     None
                 }
@@ -303,14 +375,14 @@ pub fn build_catalog_media_summary(
 
         let mut tracked_lower = HashSet::with_capacity(entry.files.len());
         for f in &entry.files {
-            tracked_lower.insert(f.filename.to_ascii_lowercase());
-            let src_file = src_dir.join(&f.filename);
-            let file_size = fs::metadata(&src_file).map(|m| m.len()).unwrap_or(0);
+            let key = f.filename.to_ascii_lowercase();
+            tracked_lower.insert(key.clone());
+            let src_meta = src_entries.get(&key);
+            let file_size = src_meta.map(|m| m.size).unwrap_or(0);
             total_bytes = total_bytes.saturating_add(file_size);
 
-            if let Some(ref d_dir) = dest_dir {
-                let dest_file = d_dir.join(&f.filename);
-                if is_file_up_to_date(&src_file, &dest_file, f.is_sidecar) {
+            if let Some(ref d_map) = dest_entries {
+                if is_dir_entry_up_to_date(src_meta, d_map.get(&key), f.is_sidecar) {
                     already_at_dest_count += 1;
                     already_at_dest_bytes = already_at_dest_bytes.saturating_add(file_size);
                 } else {
@@ -323,12 +395,23 @@ pub fn build_catalog_media_summary(
             }
         }
 
-        let unreferenced_nas_count = if entry.root_location == MediaRootLocation::Ssd && nas_root_reachable {
-            let nas_folder = join_root_and_relative(nas_root_os, &entry.relative_path);
-            find_unreferenced_nas_files(&nas_folder, &tracked_lower).len()
-        } else {
-            0
-        };
+        let unreferenced_nas_count =
+            if entry.root_location == MediaRootLocation::Ssd && nas_root_reachable {
+                if let Some(ref nas_map) = dest_entries {
+                    nas_map
+                        .iter()
+                        .filter(|(k, v)| {
+                            !v.original_name.starts_with('.')
+                                && !v.original_name.contains(".lcm_tmp_")
+                                && !tracked_lower.contains(*k)
+                        })
+                        .count()
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
 
         if entry.root_location == MediaRootLocation::Ssd {
             total_files_to_return_to_nas += missing_at_dest_count;
@@ -382,6 +465,7 @@ pub fn build_catalog_media_summary(
 
 /// Writes `<nas_catalog_dir>/media_manifest.json` from a local `.lrcat` so fresh laptops
 /// can preview selectable folders in CheckoutModal before extracting `.tar.zst`.
+/// Uses single-pass `read_dir` per folder (no per-file `stat` round-trips and no SSD probing).
 pub fn write_nas_media_manifest(
     catalog_name: &str,
     lrcat_path: &Path,
@@ -392,22 +476,37 @@ pub fn write_nas_media_manifest(
     if nas_photo_root.trim().is_empty() && ssd_photo_root.trim().is_empty() {
         return Ok(());
     }
-    let summary = build_catalog_media_summary(catalog_name, lrcat_path, nas_photo_root, ssd_photo_root)?;
+    let entries = read_catalog_folders_and_files(lrcat_path, nas_photo_root, ssd_photo_root)?;
+    let mut folders: Vec<MediaManifestFolder> = entries
+        .into_iter()
+        .map(|entry| {
+            let src_entries = scan_dir_entries(&lr_path_to_os_path(&entry.full_lr_path));
+            let total_bytes: u64 = entry
+                .files
+                .iter()
+                .map(|f| {
+                    src_entries
+                        .get(&f.filename.to_ascii_lowercase())
+                        .map(|m| m.size)
+                        .unwrap_or(0)
+                })
+                .sum();
+            MediaManifestFolder {
+                relative_path: entry.relative_path,
+                root_location: entry.root_location,
+                file_count: entry.files.len(),
+                total_bytes,
+            }
+        })
+        .collect();
+    folders.sort_by_key(|f| normalize_relative_key(&f.relative_path));
+
     let manifest = MediaManifest {
         schema_version: 1,
         catalog_name: catalog_name.to_string(),
         generated_at: Utc::now().to_rfc3339(),
         nas_photo_root: nas_photo_root.to_string(),
-        folders: summary
-            .folders
-            .into_iter()
-            .map(|f| MediaManifestFolder {
-                relative_path: f.relative_path,
-                root_location: f.root_location,
-                file_count: f.file_count,
-                total_bytes: f.total_bytes,
-            })
-            .collect(),
+        folders,
     };
     let manifest_path = nas_catalog_dir.join(MEDIA_MANIFEST_FILENAME);
     write_json_atomic(&manifest_path, &manifest)
