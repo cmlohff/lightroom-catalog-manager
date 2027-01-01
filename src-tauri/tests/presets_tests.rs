@@ -38,6 +38,7 @@ fn make_settings(machine_id: &str, machine_name: &str) -> AppSettings {
         nas_photo_root: String::new(),
         travel_ssd_photo_root: String::new(),
         media_transfer_workers: 4,
+        check_for_updates_on_startup: true,
     }
 }
 

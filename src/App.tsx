@@ -12,8 +12,10 @@ import { RestoreModal } from "./components/RestoreModal";
 import { SettingsModal } from "./components/settings/SettingsModal";
 import { SnapshotModal } from "./components/snapshot/SnapshotModal";
 import { TopBar } from "./components/TopBar";
+import { UpdateModal } from "./components/UpdateModal";
 import { Toaster, toast } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
+import { useAppUpdater } from "./hooks/useAppUpdater";
 import { useEnvironmentPolling } from "./hooks/useEnvironmentPolling";
 import { useWindowGeometry } from "./hooks/useWindowGeometry";
 import { formatIpcError } from "./lib/errors";
@@ -45,7 +47,8 @@ type ActiveDialog =
   | { type: "forceRelease"; catalog: CatalogInfo }
   | { type: "travelMedia"; catalog: CatalogInfo }
   | { type: "settings" }
-  | { type: "presets" };
+  | { type: "presets" }
+  | { type: "update" };
 
 export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -177,6 +180,11 @@ export function App() {
 
   useWindowGeometry();
   useEnvironmentPolling(settings, checkEnvironment);
+  const updater = useAppUpdater({
+    enabled: settings !== null,
+    checkOnStartup: settings?.check_for_updates_on_startup ?? true,
+    operationRunning,
+  });
 
   const catalogActions = useMemo<CatalogActions>(
     () => ({
@@ -232,6 +240,8 @@ export function App() {
           onOpenSettings={() => setActiveDialog({ type: "settings" })}
           darkMode={darkMode}
           onToggleTheme={handleToggleTheme}
+          availableUpdateVersion={updater.availableUpdate?.version ?? null}
+          onOpenUpdate={() => setActiveDialog({ type: "update" })}
         />
 
         <main className="mx-auto w-full max-w-[2560px] flex-1 px-6 py-6 md:px-8 md:py-8">
@@ -293,10 +303,21 @@ export function App() {
         {activeDialog?.type === "settings" && settings && (
           <SettingsModal
             settings={settings}
+            updater={updater}
+            onOpenUpdate={() => setActiveDialog({ type: "update" })}
             onPreviewTheme={(preset, mode) => applyAndSyncTheme(preset, mode)}
             onRunningChange={setOperationRunning}
             onClose={closeDialogIfIdle}
             onSave={handleSettingsSaved}
+          />
+        )}
+
+        {activeDialog?.type === "update" && (
+          <UpdateModal
+            updater={updater}
+            operationRunning={operationRunning}
+            onRunningChange={setOperationRunning}
+            onClose={closeDialogIfIdle}
           />
         )}
 

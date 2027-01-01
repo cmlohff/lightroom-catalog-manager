@@ -33,6 +33,7 @@ const baseSettings: AppSettings = {
   nas_photo_root: "",
   travel_ssd_photo_root: "",
   media_transfer_workers: 4,
+  check_for_updates_on_startup: true,
 };
 
 describe("SettingsModal", () => {

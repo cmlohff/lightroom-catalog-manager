@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Verify tag matches manifest versions
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tagVersion = "${{ github.ref_name }}".TrimStart("v")
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargoText = Get-Content src-tauri/Cargo.toml -Raw
+          if ($cargoText -match '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"') {
+            $cargoVersion = $Matches[1]
+          } else {
+            throw "Could not parse version from src-tauri/Cargo.toml"
+          }
+          Write-Host "Tag: $tagVersion | package.json: $pkgVersion | tauri.conf.json: $tauriVersion | Cargo.toml: $cargoVersion"
+          if ($tagVersion -ne $pkgVersion -or $tagVersion -ne $tauriVersion -or $tagVersion -ne $cargoVersion) {
+            throw "Version mismatch between git tag ($tagVersion) and manifest files."
+          }
+
+      - name: Run full verification gate
+        run: npm run verify
+
+      - name: Build NSIS installer & updater artifacts (Draft Release)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Lightroom Catalog Manager v__VERSION__"
+          releaseBody: |
+            ## Downloads
+            - **Recommended (Installer with auto-updates):** `Lightroom Catalog Manager_*_x64-setup.exe` (per-user NSIS installer, no admin prompt required)
+            - **Standalone Executable:** `lightroom-catalog-manager_*.exe`
+            - **Checksums:** `SHA256SUMS.txt`
+
+            > **Note on Windows SmartScreen:** Until code signing is added, Windows Defender SmartScreen may display *"Windows protected your PC"* on first run. Click **More info → Run anyway**, and optionally verify the download against `SHA256SUMS.txt`.
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+
+      - name: Attach standalone .exe and SHA256SUMS.txt to Draft Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          $releaseDir = Join-Path (Get-Location) "src-tauri\target\release"
+          $stagingDir = Join-Path (Get-Location) "release-staging"
+          New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
+
+          $standaloneSrc = Join-Path $releaseDir "lightroom-catalog-manager.exe"
+          $standaloneName = "lightroom-catalog-manager_$version.exe"
+          $standaloneDst = Join-Path $stagingDir $standaloneName
+          Copy-Item -Path $standaloneSrc -Destination $standaloneDst -Force
+
+          $hashLines = @()
+          $nsisFiles = Get-ChildItem -Path (Join-Path $releaseDir "bundle\nsis") -Filter "*.exe" -ErrorAction SilentlyContinue
+          foreach ($file in $nsisFiles) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $hashLines += "$hash  $($file.Name)"
+          }
+          $standaloneHash = (Get-FileHash -Path $standaloneDst -Algorithm SHA256).Hash.ToLowerInvariant()
+          $hashLines += "$standaloneHash  $standaloneName"
+
+          $sumsPath = Join-Path $stagingDir "SHA256SUMS.txt"
+          Set-Content -Path $sumsPath -Value ($hashLines -join "`n") -NoNewline -Encoding UTF8
+
+          gh release upload $tag $standaloneDst $sumsPath --clobber

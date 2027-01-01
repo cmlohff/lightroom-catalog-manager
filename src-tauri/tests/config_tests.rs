@@ -51,6 +51,7 @@ fn test_settings_serialization_roundtrip() {
         nas_photo_root: r"\\synology\Photos".to_string(),
         travel_ssd_photo_root: r"E:\Photos".to_string(),
         media_transfer_workers: 6,
+        check_for_updates_on_startup: false,
     };
 
     let serialized = serde_json::to_string_pretty(&original).unwrap();

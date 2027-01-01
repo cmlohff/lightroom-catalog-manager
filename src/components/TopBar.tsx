@@ -1,4 +1,13 @@
-import { HardDrive, Layers, Moon, RefreshCw, Server, Settings, Sun } from "lucide-react";
+import {
+  ArrowUpCircle,
+  HardDrive,
+  Layers,
+  Moon,
+  RefreshCw,
+  Server,
+  Settings,
+  Sun,
+} from "lucide-react";
 import type React from "react";
 import pkg from "../../package.json";
 import { formatBytes, getLocalDriveLabel } from "../lib/format";
@@ -17,6 +26,8 @@ interface TopBarProps {
   onOpenSettings: () => void;
   darkMode: boolean;
   onToggleTheme: () => void;
+  availableUpdateVersion?: string | null;
+  onOpenUpdate?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -29,6 +40,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSettings,
   darkMode,
   onToggleTheme,
+  availableUpdateVersion,
+  onOpenUpdate,
 }) => {
   const formatFreeSpace = (bytes?: number) => {
     if (bytes === undefined || bytes === null) return "Unknown";
@@ -136,6 +149,29 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               v{pkg.version}
             </Badge>
+            {availableUpdateVersion && onOpenUpdate && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={onOpenUpdate}
+                    className="inline-flex shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Badge
+                      variant="info"
+                      className="h-6 cursor-pointer gap-1 px-2 text-[11px] font-medium tabular-nums transition-opacity hover:opacity-85"
+                    >
+                      <ArrowUpCircle className="size-3.5" strokeWidth={1.75} />
+                      <span>Update v{availableUpdateVersion}</span>
+                    </Badge>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" sideOffset={6}>
+                  Version v{availableUpdateVersion} is available. Click to review release notes and
+                  install.
+                </TooltipContent>
+              </Tooltip>
+            )}
           </div>
         </div>
 

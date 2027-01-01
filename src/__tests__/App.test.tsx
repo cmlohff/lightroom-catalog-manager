@@ -13,6 +13,14 @@ vi.mock("@number-flow/react", () => ({
   default: ({ value }: { value: number }) => <span>{value}</span>,
 }));
 
+vi.mock("@tauri-apps/plugin-updater", () => ({
+  check: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock("@tauri-apps/plugin-process", () => ({
+  relaunch: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("../services/ipc", () => ({
   api: {
     getSettings: (...args: unknown[]) => getSettingsMock(...args),
@@ -42,6 +50,7 @@ const mockSettings: AppSettings = {
   nas_photo_root: "Z:\\Photos",
   travel_ssd_photo_root: "E:\\TravelPhotos",
   media_transfer_workers: 4,
+  check_for_updates_on_startup: true,
 };
 
 const mockEnv: EnvironmentStatus = {

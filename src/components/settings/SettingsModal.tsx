@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, RotateCcw, Save, Settings } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
+import type { AppUpdaterState } from "../../hooks/useAppUpdater";
 import { formatIpcError } from "../../lib/errors";
 import { api } from "../../services/ipc";
 import type { AppSettings, ThemeMode, ThemePreset } from "../../types";
@@ -24,6 +25,8 @@ import { PathsTab, type SettingsFolderField } from "./PathsTab";
 
 interface SettingsModalProps {
   settings: AppSettings;
+  updater?: AppUpdaterState;
+  onOpenUpdate?: () => void;
   onPreviewTheme?: (preset: ThemePreset, mode: ThemeMode) => void;
   onRunningChange?: (running: boolean) => void;
   onClose: () => void;
@@ -32,6 +35,8 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings: initialSettings,
+  updater,
+  onOpenUpdate,
   onPreviewTheme,
   onRunningChange,
   onClose,
@@ -135,6 +140,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       nas_photo_root: "",
       travel_ssd_photo_root: "",
       media_transfer_workers: 4,
+      check_for_updates_on_startup: true,
     };
     setSettings(next);
     onPreviewTheme?.(next.theme_preset, next.theme_mode);
@@ -217,6 +223,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <TabsContent value="appearance" className="mt-0 space-y-4">
               <AppearanceTab settings={settings} onSelectTheme={handleThemeSelect} />
               <DiagnosticsTab
+                checkForUpdatesOnStartup={settings.check_for_updates_on_startup}
+                onCheckForUpdatesOnStartupChange={(enabled) =>
+                  setSettings((prev) => ({ ...prev, check_for_updates_on_startup: enabled }))
+                }
+                updater={updater}
+                onOpenUpdate={onOpenUpdate}
                 showLogs={showLogs}
                 recentLogs={recentLogs}
                 loadingLogs={loadingLogs}

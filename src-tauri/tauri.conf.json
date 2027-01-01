@@ -26,13 +26,28 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4N0I2ODE3Q0M3MEUwQ0MKUldUTTRIRE1GMmg3K0pzREFFTEg3Tkx1S3ZDenBLUDJqblRESldQbFpFYUtrdHNCMCtHTVJaQnUK",
+      "endpoints": [
+        "https://github.com/cmlohff/lightroom-catalog-manager/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

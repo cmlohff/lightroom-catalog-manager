@@ -49,6 +49,8 @@ let skipBuild = false;
 let skipVerify = false;
 let allowDirty = false;
 let buildBundle = false;
+let createGitTag = false;
+let pushGitTag = false;
 let bumpType = "patch"; // 'patch' | 'minor' | 'major'
 let noBump = false;
 let customVersion = null;
@@ -75,6 +77,10 @@ for (let i = 0; i < args.length; i++) {
     allowDirty = true;
   } else if (arg === "--bundle") {
     buildBundle = true;
+  } else if (arg === "--tag") {
+    createGitTag = true;
+  } else if (arg === "--push") {
+    pushGitTag = true;
   } else if (arg === "--no-bump") {
     noBump = true;
   } else if (arg === "--patch") {
@@ -241,9 +247,9 @@ const currentVersion = pkg.version || "1.0.0";
 let activeVersion = currentVersion;
 let manifestBackup = null;
 
-if (skipBuild && (!noBump || customVersion)) {
+if (skipBuild && (!noBump || customVersion) && !createGitTag) {
   console.error(
-    "\n[ERROR] --no-build cannot be combined with a version bump (--patch/--minor/--major/--version).",
+    "\n[ERROR] --no-build cannot be combined with a version bump (--patch/--minor/--major/--version) unless --tag is specified.",
   );
   console.error(
     "Pass --no-bump alongside --no-build to publish the existing compiled binary under its current version.",
@@ -283,6 +289,30 @@ try {
   }
   console.error(`\nError: ${err.message}`);
   process.exit(1);
+}
+
+// 2b. Optional Git release commit + annotated tag (triggers .github/workflows/release.yml on push)
+if (createGitTag) {
+  const tagName = `v${activeVersion}`;
+  console.log(`\n==> Creating Git release commit & annotated tag ${tagName}...`);
+  const stageFiles = manifestPaths
+    .filter((filePath) => fs.existsSync(filePath))
+    .map((filePath) => path.relative(projectRoot, filePath));
+  runCommand("git", ["add", ...stageFiles]);
+  const staged = runCommand("git", ["diff", "--cached", "--name-only"], { capture: true });
+  if ((staged.stdout || "").trim().length > 0) {
+    runCommand("git", ["commit", "-m", `chore: release ${tagName}`]);
+  }
+  runCommand("git", ["tag", "-a", tagName, "-m", `Release ${tagName}`]);
+  if (pushGitTag) {
+    runCommand("git", ["push", "origin", "HEAD", "--follow-tags"]);
+    console.log(`Pushed release commit and tag ${tagName} to origin.`);
+  } else {
+    console.log(`Created local tag ${tagName}. Push with: git push origin main --follow-tags`);
+  }
+  if (skipBuild) {
+    process.exit(0);
+  }
 }
 
 // 3. Identify built binaries and target filename with version

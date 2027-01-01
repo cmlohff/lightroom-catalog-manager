@@ -36,6 +36,10 @@ pub fn default_media_transfer_workers() -> u32 {
     4
 }
 
+pub fn default_check_for_updates_on_startup() -> bool {
+    true
+}
+
 pub fn clamp_media_transfer_workers(workers: u32) -> u32 {
     workers.clamp(1, 8)
 }
@@ -96,6 +100,8 @@ pub struct AppSettings {
     pub travel_ssd_photo_root: String,
     #[serde(default = "default_media_transfer_workers")]
     pub media_transfer_workers: u32,
+    #[serde(default = "default_check_for_updates_on_startup")]
+    pub check_for_updates_on_startup: bool,
 }
 
 impl Default for AppSettings {
@@ -117,6 +123,7 @@ impl Default for AppSettings {
             nas_photo_root: String::new(),
             travel_ssd_photo_root: String::new(),
             media_transfer_workers: default_media_transfer_workers(),
+            check_for_updates_on_startup: default_check_for_updates_on_startup(),
         }
     }
 }
