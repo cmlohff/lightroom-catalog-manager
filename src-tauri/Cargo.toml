@@ -1,6 +1,6 @@
 [package]
 name = "lightroom-catalog-manager"
-version = "1.8.3"
+version = "1.8.4"
 description = "Lightroom Classic Catalog Backup, Retention, and Guided Recovery Companion"
 authors = ["Christopher Lohff"]
 license = "MIT"
