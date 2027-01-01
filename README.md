@@ -21,6 +21,14 @@ Lightroom Classic catalogs are precious, fragile, and awkward to move between a 
 
 **Lightroom Catalog Manager** is a lightweight desktop app built with Tauri, Rust, and React that gives you verified catalog backups, safe in-place recovery, multi-machine check-out/check-in, travel RAW staging, and global preset sync in one place.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light.png" />
+    <img src="docs/screenshots/dashboard-dark.png" alt="Lightroom Catalog Manager Dashboard" width="900" />
+  </picture>
+</p>
+
 > [!NOTE]
 > Lightroom Catalog Manager is strictly **on-demand**—it never runs a background daemon, system tray service, or unattended sync watcher. Before modifying any catalog, it verifies that Lightroom Classic is closed and no lock files are active.
 
@@ -59,6 +67,29 @@ Download the latest release from **[GitHub Releases](https://github.com/cmlohff/
 | **Check-Out / Check-In** | Claims an exclusive lease on the NAS for the current machine, optionally bundles Smart Previews for travel, and checks the updated catalog back in when you're done. |
 | **Travel Media** | Copies chosen RAW shoot folders between your NAS and an external SSD and updates the catalog's folder links inside a verified, backed-up database transaction. |
 | **Global Presets** | Runs a 3-way diff between your machine and the NAS so you can merge preset changes without losing edits on either side. |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/travel-media-dark.png" alt="Travel RAWs & Path Remapping" /><br />
+      <sub><b>Travel RAWs &amp; Path Remapping</b> — Stage shoot folders to an external SSD and remap catalog paths safely</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/presets-sync-dark.png" alt="Global Presets 3-Way Sync" /><br />
+      <sub><b>Global Presets 3-Way Sync</b> — Inspect, merge, and push Camera Raw &amp; Lightroom presets across machines</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>View Light Mode dashboard</summary>
+<br />
+<p align="center">
+  <img src="docs/screenshots/dashboard-light.png" alt="Lightroom Catalog Manager Light Mode" width="900" />
+</p>
+</details>
 
 ## Getting Started
 
