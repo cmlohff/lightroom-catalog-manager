@@ -15,7 +15,9 @@ const staticOnly = process.argv.includes("--static-only");
 
 // Hard ceiling for `#[allow(clippy::too_many_arguments)]` in src-tauri/src (zero tolerance)
 const MAX_TOO_MANY_ARGS_ALLOWS = 0;
-const FILE_LINE_WARNING_BUDGET = 450;
+// Per-language soft line budgets (TS/TSX kept tighter than naturally more verbose Rust modules)
+const TS_LINE_WARNING_BUDGET = 450;
+const RUST_LINE_WARNING_BUDGET = 600;
 
 function runStep(label, command, args) {
   console.log(`\n==> ${label}`);
@@ -92,26 +94,91 @@ function runStaticHygieneChecks() {
     process.exit(1);
   }
 
-  // 2. Non-blocking warning: file line-count budget
+  // 2. Hard gate: verify every invoke("...") in src/services/ipc.ts is registered in src-tauri/src/lib.rs
+  const ipcTsPath = path.join(projectRoot, "src", "services", "ipc.ts");
+  const libRsPath = path.join(projectRoot, "src-tauri", "src", "lib.rs");
+  if (fs.existsSync(ipcTsPath) && fs.existsSync(libRsPath)) {
+    const ipcTs = fs.readFileSync(ipcTsPath, "utf-8");
+    const libRs = fs.readFileSync(libRsPath, "utf-8");
+    const handlerMatch = libRs.match(/tauri::generate_handler!\[([\s\S]*?)\]/);
+    if (handlerMatch) {
+      const registeredCommands = new Set(
+        handlerMatch[1]
+          .split(",")
+          .map((s) => s.replace(/\/\/.*$/gm, "").trim())
+          .filter(Boolean)
+          .map((s) => s.split("::").pop()),
+      );
+      const invokedCommands = [...ipcTs.matchAll(/invoke(?:<[^>]*>)?\(\s*"([a-z0-9_]+)"/g)].map(
+        (m) => m[1],
+      );
+      const missingCommands = [...new Set(invokedCommands)].filter(
+        (cmd) => !registeredCommands.has(cmd),
+      );
+      if (missingCommands.length > 0) {
+        console.error(
+          `\n[FAIL] IPC contract drift: src/services/ipc.ts invokes unregistered Tauri command(s):`,
+        );
+        for (const cmd of missingCommands) {
+          console.error(`  - ${cmd}`);
+        }
+        process.exit(1);
+      }
+    }
+  }
+
+  // 3. Hard gate: lohff-ui-kit vendoring parity (Cargo.toml version matches VENDOR.md)
+  const uiKitCargoPath = path.join(
+    projectRoot,
+    "src-tauri",
+    "vendor",
+    "lohff-ui-kit",
+    "Cargo.toml",
+  );
+  const uiKitVendorPath = path.join(
+    projectRoot,
+    "src-tauri",
+    "vendor",
+    "lohff-ui-kit",
+    "VENDOR.md",
+  );
+  if (fs.existsSync(uiKitCargoPath) && fs.existsSync(uiKitVendorPath)) {
+    const cargoText = fs.readFileSync(uiKitCargoPath, "utf-8");
+    const vendorText = fs.readFileSync(uiKitVendorPath, "utf-8");
+    const verMatch = cargoText.match(/^version\s*=\s*"([^"]+)"/m);
+    if (verMatch && !vendorText.includes(verMatch[1])) {
+      console.error(
+        `\n[FAIL] lohff-ui-kit vendor drift: Cargo.toml version (${verMatch[1]}) not recorded in VENDOR.md.`,
+      );
+      process.exit(1);
+    }
+  }
+
+  // 4. Non-blocking warning: per-language file line-count soft budget
   const oversized = [];
-  for (const file of [...tsSrcFiles, ...rustSrcFiles]) {
+  for (const file of tsSrcFiles) {
     const lineCount = fs.readFileSync(file.full, "utf-8").split(/\r?\n/).length;
-    if (lineCount > FILE_LINE_WARNING_BUDGET) {
-      oversized.push({ rel: file.rel, lineCount });
+    if (lineCount > TS_LINE_WARNING_BUDGET) {
+      oversized.push({ rel: file.rel, lineCount, budget: TS_LINE_WARNING_BUDGET });
+    }
+  }
+  for (const file of rustSrcFiles) {
+    const lineCount = fs.readFileSync(file.full, "utf-8").split(/\r?\n/).length;
+    if (lineCount > RUST_LINE_WARNING_BUDGET) {
+      oversized.push({ rel: file.rel, lineCount, budget: RUST_LINE_WARNING_BUDGET });
     }
   }
   oversized.sort((a, b) => b.lineCount - a.lineCount);
   if (oversized.length > 0) {
     console.warn(
-      `[WARN] ${oversized.length} source file(s) exceed the ${FILE_LINE_WARNING_BUDGET}-line soft budget (consider decomposing):`,
+      `[WARN] ${oversized.length} source file(s) exceed the soft line budget (TS: ${TS_LINE_WARNING_BUDGET}, Rust: ${RUST_LINE_WARNING_BUDGET}):`,
     );
-    for (const { rel, lineCount } of oversized) {
-      console.warn(`  - ${rel} (${lineCount} lines)`);
+    for (const { rel, lineCount, budget } of oversized) {
+      console.warn(`  - ${rel} (${lineCount} lines > ${budget})`);
     }
   }
 
-  // 3. Non-blocking warning: ensure all command modules in lib.rs are documented
-  const libRsPath = path.join(projectRoot, "src-tauri", "src", "lib.rs");
+  // 5. Non-blocking warning: ensure all command modules in lib.rs are documented
   const archDocPath = path.join(projectRoot, "docs", "ARCHITECTURE.md");
   const readmePath = path.join(projectRoot, "README.md");
   if (fs.existsSync(libRsPath) && fs.existsSync(archDocPath) && fs.existsSync(readmePath)) {

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackupsDrawer } from "./components/BackupsDrawer";
 import { CatalogGrid } from "./components/CatalogGrid";
+import type { CatalogActions } from "./components/catalog/CatalogCardActions";
 import { CheckinModal } from "./components/checkout/CheckinModal";
 import { CheckoutModal } from "./components/checkout/CheckoutModal";
 import { ForceReleaseModal } from "./components/ForceReleaseModal";
@@ -13,6 +14,8 @@ import { SnapshotModal } from "./components/snapshot/SnapshotModal";
 import { TopBar } from "./components/TopBar";
 import { Toaster, toast } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
+import { useEnvironmentPolling } from "./hooks/useEnvironmentPolling";
+import { useWindowGeometry } from "./hooks/useWindowGeometry";
 import { formatIpcError } from "./lib/errors";
 import {
   applyDocumentTheme,
@@ -172,89 +175,23 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleRefresh, closeDialogIfIdle]);
 
-  useEffect(() => {
-    import("@tauri-apps/api/window").then(async ({ getCurrentWindow, LogicalSize }) => {
-      try {
-        const appWindow = getCurrentWindow();
-        const savedMaximized = localStorage.getItem("lcm_window_maximized");
-        if (savedMaximized === "true") {
-          await appWindow.maximize();
-        } else {
-          const saved = localStorage.getItem("lcm_window_size");
-          if (saved) {
-            const { width, height } = JSON.parse(saved);
-            if (width >= 960 && height >= 650) {
-              await appWindow.setSize(new LogicalSize(width, height));
-            }
-          }
-        }
-      } catch {}
-    });
+  useWindowGeometry();
+  useEnvironmentPolling(settings, checkEnvironment);
 
-    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-    const handleResize = () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(async () => {
-        try {
-          const { getCurrentWindow } = await import("@tauri-apps/api/window");
-          const appWindow = getCurrentWindow();
-          const isMax = await appWindow.isMaximized();
-          localStorage.setItem("lcm_window_maximized", isMax ? "true" : "false");
-          if (!isMax) {
-            localStorage.setItem(
-              "lcm_window_size",
-              JSON.stringify({ width: window.innerWidth, height: window.innerHeight }),
-            );
-          }
-        } catch {
-          localStorage.setItem(
-            "lcm_window_size",
-            JSON.stringify({ width: window.innerWidth, height: window.innerHeight }),
-          );
-        }
-      }, 300);
-    };
-
-    window.addEventListener("resize", handleResize);
-    return () => {
-      window.removeEventListener("resize", handleResize);
-      clearTimeout(resizeTimer);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!settings) return;
-    let cancelled = false;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-
-    const scheduleNext = () => {
-      if (cancelled) return;
-      timerId = setTimeout(async () => {
-        if (cancelled) return;
-        if (!document.hidden) {
-          await checkEnvironment(settings.nas_target_path);
-        }
-        scheduleNext();
-      }, 4000);
-    };
-
-    const handleVisibilityChange = () => {
-      if (!document.hidden && !cancelled) {
-        void checkEnvironment(settings.nas_target_path);
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    scheduleNext();
-
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (timerId !== null) {
-        clearTimeout(timerId);
-      }
-    };
-  }, [settings, checkEnvironment]);
+  const catalogActions = useMemo<CatalogActions>(
+    () => ({
+      onSnapshot: (catalog) => setActiveDialog({ type: "snapshot", catalog }),
+      onRestore: (catalog) =>
+        setActiveDialog({ type: "restore", catalog, initialBackupPath: null }),
+      onViewBackups: (catalog) => setActiveDialog({ type: "backups", catalog }),
+      onCheckout: (catalog) => setActiveDialog({ type: "checkout", catalog }),
+      onCheckin: (catalog) => setActiveDialog({ type: "checkin", catalog }),
+      onPullCheckin: (catalog) => setActiveDialog({ type: "pullCheckin", catalog }),
+      onForceRelease: (catalog) => setActiveDialog({ type: "forceRelease", catalog }),
+      onTravelMedia: (catalog) => setActiveDialog({ type: "travelMedia", catalog }),
+    }),
+    [],
+  );
 
   const handleToggleTheme = () => {
     const nextMode: ThemeMode = themeMode === "dark" ? "light" : "dark";
@@ -305,16 +242,7 @@ export function App() {
             nasReachable={env?.nas_reachable || false}
             scanRoot={settings?.scan_root ?? ""}
             nasTargetPath={settings?.nas_target_path ?? ""}
-            onSnapshot={(catalog) => setActiveDialog({ type: "snapshot", catalog })}
-            onRestore={(catalog) =>
-              setActiveDialog({ type: "restore", catalog, initialBackupPath: null })
-            }
-            onViewBackups={(catalog) => setActiveDialog({ type: "backups", catalog })}
-            onCheckout={(catalog) => setActiveDialog({ type: "checkout", catalog })}
-            onCheckin={(catalog) => setActiveDialog({ type: "checkin", catalog })}
-            onPullCheckin={(catalog) => setActiveDialog({ type: "pullCheckin", catalog })}
-            onForceRelease={(catalog) => setActiveDialog({ type: "forceRelease", catalog })}
-            onTravelMedia={(catalog) => setActiveDialog({ type: "travelMedia", catalog })}
+            actions={catalogActions}
             hasPhotoRootsConfigured={Boolean(
               settings?.nas_photo_root?.trim() || settings?.travel_ssd_photo_root?.trim(),
             )}

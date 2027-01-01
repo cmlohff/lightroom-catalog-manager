@@ -4,11 +4,8 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Ban,
-  FolderOpen,
   HardDrive,
   Loader2,
-  RefreshCw,
-  Server,
   ShieldCheck,
 } from "lucide-react";
 import type React from "react";
@@ -22,9 +19,7 @@ import type {
   ReturnMediaReport,
   StageMediaReport,
 } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Alert, AlertDescription } from "../ui/alert";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
@@ -35,12 +30,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { Progress } from "../ui/progress";
+import { OperationProgress } from "../ui/operation-progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { ReturnMediaTab } from "./ReturnMediaTab";
 import { StageMediaTab } from "./StageMediaTab";
+import { TravelMediaRootBar } from "./TravelMediaRootBar";
 
 interface TravelMediaModalProps {
   catalog: CatalogInfo | null;
@@ -270,71 +265,15 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
         </DialogHeader>
 
         <div className="ui-scroll max-h-[72vh] space-y-4 overflow-y-auto px-6 py-5 text-xs">
-          {/* Travel SSD Root Override */}
-          <div className="space-y-1.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="travelSsdOverride" className="text-xs font-semibold text-foreground">
-                Travel SSD Photo Root
-              </Label>
-              <div className="flex items-center gap-2">
-                {summary?.ssd_free_bytes != null && (
-                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    Free: {formatBytes(summary.ssd_free_bytes)}
-                  </span>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={running || loading}
-                  onClick={() => void loadSummary(ssdRootOverride)}
-                >
-                  <RefreshCw
-                    className={`size-3 ${loading ? "animate-spin" : ""}`}
-                    strokeWidth={1.75}
-                  />
-                  Refresh
-                </Button>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <Input
-                id="travelSsdOverride"
-                type="text"
-                value={ssdRootOverride}
-                disabled={running}
-                onChange={(e) => setSsdRootOverride(e.target.value)}
-                onBlur={() => void loadSummary(ssdRootOverride)}
-                placeholder="e.g. D:\Photos"
-                className="h-8 flex-1 bg-card font-mono text-xs"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 shrink-0 text-xs"
-                disabled={running}
-                onClick={() => void handleBrowseSsd()}
-              >
-                <FolderOpen className="size-3.5" strokeWidth={1.75} />
-                Browse...
-              </Button>
-            </div>
-            {summary && (
-              <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-muted-foreground">
-                <span className="flex items-center gap-1 font-mono">
-                  <Server className="size-3 text-info-foreground" strokeWidth={1.75} />
-                  NAS: {summary.nas_photo_root || "Not configured"}{" "}
-                  <Badge
-                    variant={summary.nas_root_reachable ? "positive" : "warning"}
-                    className="ml-1 px-1.5 py-0 text-[10px]"
-                  >
-                    {summary.nas_root_reachable ? "Online" : "Offline"}
-                  </Badge>
-                </span>
-              </div>
-            )}
-          </div>
+          <TravelMediaRootBar
+            ssdRootOverride={ssdRootOverride}
+            summary={summary}
+            running={running}
+            loading={loading}
+            onSsdRootChange={setSsdRootOverride}
+            onRefresh={() => void loadSummary(ssdRootOverride)}
+            onBrowseSsd={() => void handleBrowseSsd()}
+          />
 
           {loadError && (
             <Alert variant="destructive">
@@ -419,35 +358,14 @@ export const TravelMediaModal: React.FC<TravelMediaModalProps> = ({
           </div>
 
           {running && (
-            <div className="space-y-2 border-t border-border pt-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-                  <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
-                  <span className="truncate">
-                    {cancelling
-                      ? "Cancelling transfer and cleaning temp files..."
-                      : progress?.message || "Working..."}
-                  </span>
-                </span>
-                <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
-                  {progressPct !== null && progress && (
-                    <span>
-                      {progressPct}% ({formatBytes(progress.bytes_processed)} /{" "}
-                      {formatBytes(progress.total_bytes)})
-                    </span>
-                  )}
-                  {progress && progress.rate_mb_s > 0.05 && (
-                    <span className="text-info-foreground">
-                      {progress.rate_mb_s.toFixed(1)} MB/s
-                    </span>
-                  )}
-                </div>
-              </div>
-              <Progress
-                value={progressPct !== null ? Math.max(2, progressPct) : 100}
-                className={`h-2 ${progressPct === null ? "animate-pulse" : ""}`}
-              />
-            </div>
+            <OperationProgress
+              progress={progress}
+              progressPct={progressPct !== null ? Math.max(2, progressPct) : 100}
+              determinate={progressPct !== null}
+              cancelling={cancelling}
+              defaultMessage="Working..."
+              cancellingMessage="Cancelling transfer and cleaning temp files..."
+            />
           )}
 
           {cancelled && (

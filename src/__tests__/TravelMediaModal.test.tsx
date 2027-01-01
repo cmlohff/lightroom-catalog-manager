@@ -132,4 +132,35 @@ describe("TravelMediaModal", () => {
     });
     expect(onSuccess).toHaveBeenCalled();
   });
+
+  it("forwards skip_remap=true when Copy RAWs only pre-stage toggle is checked", async () => {
+    render(
+      <TravelMediaModal
+        catalog={sampleCatalog}
+        defaultSsdRoot={"E:\\Photos"}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("2026/2026-03-13_Backyard/raw")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Select All/i }));
+    fireEvent.click(screen.getByLabelText(/Copy RAWs only/i));
+
+    const stageBtn = screen.getByRole("button", { name: /Copy 1 Folder\(s\) Only/i });
+    fireEvent.click(stageBtn);
+
+    await waitFor(() => {
+      expect(api.stageCatalogMedia).toHaveBeenCalledWith(
+        expect.objectContaining({
+          catalog_name: "TravelTest",
+          skip_remap: true,
+        }),
+        expect.any(Function),
+      );
+    });
+  });
 });

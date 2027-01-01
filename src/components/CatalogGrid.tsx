@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import type { CatalogInfo } from "../types";
 import { splitBytesForKpi } from "../utils/format";
 import { CatalogCard } from "./catalog/CatalogCard";
+import type { CatalogActions } from "./catalog/CatalogCardActions";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
@@ -19,14 +20,7 @@ interface CatalogGridProps {
   scanRoot: string;
   nasTargetPath?: string;
   hasPhotoRootsConfigured?: boolean;
-  onSnapshot: (catalog: CatalogInfo) => void;
-  onRestore: (catalog: CatalogInfo) => void;
-  onViewBackups: (catalog: CatalogInfo) => void;
-  onCheckout: (catalog: CatalogInfo) => void;
-  onCheckin: (catalog: CatalogInfo) => void;
-  onPullCheckin: (catalog: CatalogInfo) => void;
-  onForceRelease: (catalog: CatalogInfo) => void;
-  onTravelMedia?: (catalog: CatalogInfo) => void;
+  actions: CatalogActions;
   onOpenSettings: () => void;
 }
 
@@ -40,14 +34,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
   scanRoot,
   nasTargetPath,
   hasPhotoRootsConfigured = false,
-  onSnapshot,
-  onRestore,
-  onViewBackups,
-  onCheckout,
-  onCheckin,
-  onPullCheckin,
-  onForceRelease,
-  onTravelMedia,
+  actions,
   onOpenSettings,
 }) => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -248,14 +235,7 @@ export const CatalogGrid: React.FC<CatalogGridProps> = ({
               nasReachable={nasReachable}
               nasTargetPath={nasTargetPath}
               hasPhotoRootsConfigured={hasPhotoRootsConfigured}
-              onSnapshot={onSnapshot}
-              onRestore={onRestore}
-              onViewBackups={onViewBackups}
-              onCheckout={onCheckout}
-              onCheckin={onCheckin}
-              onPullCheckin={onPullCheckin}
-              onForceRelease={onForceRelease}
-              onTravelMedia={onTravelMedia}
+              actions={actions}
             />
           ))}
         </div>

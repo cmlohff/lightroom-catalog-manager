@@ -1,14 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import {
-  AlertTriangle,
-  ArrowUpFromLine,
-  Ban,
-  CloudUpload,
-  FolderOpen,
-  HardDrive,
-  Loader2,
-  ShieldCheck,
-} from "lucide-react";
+import { AlertTriangle, Ban, CloudUpload } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useCancellableOperation } from "../../hooks/useCancellableOperation";
@@ -23,10 +14,8 @@ import type {
   PresetsDiffSummary,
   PresetsPushReport,
 } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -35,11 +24,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
-import { Progress } from "../ui/progress";
+import { OperationProgress } from "../ui/operation-progress";
 import { toast } from "../ui/sonner";
 import { CheckinConflictPanel } from "./CheckinConflictPanel";
+import { CheckinOptionsForm } from "./CheckinOptionsForm";
 import { CheckinSuccessReport } from "./CheckinSuccessReport";
 
 interface CheckinModalProps {
@@ -282,35 +270,6 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                 records your check-in manifest, and releases the checkout lease.
               </p>
 
-              {lease && (
-                <div className="space-y-1.5 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Checked Out By</span>
-                    <span className="font-semibold text-foreground">
-                      {lease.checked_out_by_name}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Checked Out At</span>
-                    <span className="font-mono text-foreground/90 tabular-nums">
-                      {new Date(lease.checked_out_at).toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Base Backup</span>
-                    <span className="truncate font-mono text-foreground/90">
-                      {lease.base_backup_filename}
-                    </span>
-                  </div>
-                  {lease.note && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">Trip Note</span>
-                      <span className="font-medium text-info-foreground">{lease.note}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
               <CheckinConflictPanel
                 checkingConflicts={checkingConflicts}
                 preflightError={preflightError}
@@ -320,149 +279,32 @@ export const CheckinModal: React.FC<CheckinModalProps> = ({
                 onConfirmOverwriteChange={setConfirmOverwrite}
               />
 
-              {mediaSummary?.has_ssd_folders && (
-                <div className="space-y-2 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
-                  <div className="flex items-start gap-2.5">
-                    <Checkbox
-                      id="syncRawsToNasCheckin"
-                      checked={syncRawsToNas}
-                      disabled={running}
-                      onCheckedChange={(c) => setSyncRawsToNas(c === true)}
-                      className="mt-0.5"
-                    />
-                    <div className="flex-1 space-y-1">
-                      <Label
-                        htmlFor="syncRawsToNasCheckin"
-                        className="cursor-pointer text-xs font-semibold text-foreground"
-                      >
-                        <HardDrive
-                          className="size-3.5 text-positive-foreground"
-                          strokeWidth={1.75}
-                        />
-                        Sync Travel SSD RAWs to NAS &amp; Remap Paths before Check-In
-                      </Label>
-                      <p className="text-[11px] text-muted-foreground">
-                        {mediaSummary.total_files_to_return_to_nas > 0 ? (
-                          <>
-                            <ArrowUpFromLine className="mr-1 inline size-3" strokeWidth={1.75} />
-                            <strong>{mediaSummary.total_files_to_return_to_nas}</strong> new/updated
-                            file(s) ({formatBytes(mediaSummary.total_bytes_to_return_to_nas)}) will
-                            be copied <strong className="text-foreground">SSD → NAS</strong> and
-                            remapped before snapshotting.
-                          </>
-                        ) : (
-                          "All SSD-rooted RAWs are already on the NAS; catalog paths will be remapped back to NAS before snapshotting."
-                        )}
-                      </p>
-                      {mediaSummary.total_unreferenced_nas_files > 0 && (
-                        <p className="text-[11px] text-warning-foreground">
-                          Note: {mediaSummary.total_unreferenced_nas_files} unreferenced file(s)
-                          remain on the NAS (never auto-deleted).
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {syncRawsToNas && (
-                    <div className="space-y-2 border-t border-border/60 pt-2 pl-6">
-                      <div className="flex items-center gap-1.5">
-                        <Input
-                          type="text"
-                          value={ssdRootOverride}
-                          disabled={running}
-                          onChange={(e) => setSsdRootOverride(e.target.value)}
-                          placeholder="Travel SSD Photo Root (e.g. D:\Photos)"
-                          className="h-7 flex-1 bg-card font-mono text-[11px]"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          disabled={running}
-                          onClick={() => void handleBrowseSsdOverride()}
-                        >
-                          <FolderOpen className="size-3" strokeWidth={1.75} />
-                          Browse
-                        </Button>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                        <Checkbox
-                          id="checkinVerifyBlake3"
-                          checked={verifyBlake3}
-                          disabled={running}
-                          onCheckedChange={(c) => setVerifyBlake3(c === true)}
-                        />
-                        <Label
-                          htmlFor="checkinVerifyBlake3"
-                          className="cursor-pointer text-[11px] font-normal text-muted-foreground"
-                        >
-                          <ShieldCheck
-                            className="size-3 text-positive-foreground"
-                            strokeWidth={1.75}
-                          />
-                          Verify copied RAWs with BLAKE3 read-back
-                        </Label>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {showPushPresetsOption && (
-                <div className="flex items-start gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3">
-                  <Checkbox
-                    id="pushGlobalPresetsCheckin"
-                    checked={pushPresets}
-                    disabled={running}
-                    onCheckedChange={(checked) => setPushPresets(checked === true)}
-                    className="mt-0.5"
-                  />
-                  <div className="space-y-0.5">
-                    <Label
-                      htmlFor="pushGlobalPresetsCheckin"
-                      className="cursor-pointer text-xs font-semibold text-foreground"
-                    >
-                      Also push local Global Presets &amp; Profiles to NAS
-                    </Label>
-                    <p className="text-[11px] text-muted-foreground">
-                      Local preset changes detected ({presetsStatus?.status}). Pushes an
-                      integrity-verified snapshot right after catalog check-in completes.
-                    </p>
-                  </div>
-                </div>
-              )}
+              <CheckinOptionsForm
+                lease={lease}
+                mediaSummary={mediaSummary}
+                syncRawsToNas={syncRawsToNas}
+                ssdRootOverride={ssdRootOverride}
+                verifyBlake3={verifyBlake3}
+                showPushPresetsOption={showPushPresetsOption}
+                pushPresets={pushPresets}
+                presetsStatus={presetsStatus ?? null}
+                running={running}
+                onSyncRawsToNasChange={setSyncRawsToNas}
+                onSsdRootOverrideChange={setSsdRootOverride}
+                onBrowseSsdOverride={() => void handleBrowseSsdOverride()}
+                onVerifyBlake3Change={setVerifyBlake3}
+                onPushPresetsChange={setPushPresets}
+              />
 
               {running && (
-                <div className="space-y-2 border-t border-border pt-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-                      <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
-                      <span className="truncate">
-                        {cancelling
-                          ? "Cancelling and cleaning up temporary files..."
-                          : progress?.message || "Checking in catalog..."}
-                      </span>
-                    </span>
-                    <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {progressPct !== null && progress && (
-                        <span>
-                          {progressPct}% ({formatBytes(progress.bytes_processed)} /{" "}
-                          {formatBytes(progress.total_bytes)})
-                        </span>
-                      )}
-                      {progress && progress.rate_mb_s > 0.05 && (
-                        <span className="text-positive-foreground">
-                          {progress.rate_mb_s.toFixed(1)} MB/s
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {progressPct !== null ? (
-                    <Progress value={Math.max(2, progressPct)} className="h-2" />
-                  ) : (
-                    <Progress value={100} className="h-2 animate-pulse" />
-                  )}
-                </div>
+                <OperationProgress
+                  progress={progress}
+                  progressPct={progressPct !== null ? Math.max(2, progressPct) : 100}
+                  determinate={progressPct !== null}
+                  cancelling={cancelling}
+                  defaultMessage="Checking in catalog..."
+                  cancellingMessage="Cancelling and cleaning up temporary files..."
+                />
               )}
             </>
           )}

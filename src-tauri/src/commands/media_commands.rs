@@ -1,4 +1,4 @@
-use crate::commands::catalog_commands::normalize_windows_path;
+use crate::core::platform::normalize_windows_path;
 use crate::core::config::load_settings;
 use crate::core::media::{
     inspect_catalog_media as core_inspect_catalog_media, stage_catalog_media_cancellable,

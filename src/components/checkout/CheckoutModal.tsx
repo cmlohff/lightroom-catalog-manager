@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { AlertTriangle, Ban, CloudDownload, Loader2 } from "lucide-react";
+import { AlertTriangle, Ban, CloudDownload } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCancellableOperation } from "../../hooks/useCancellableOperation";
@@ -13,7 +13,6 @@ import type {
   PresetsDiffSummary,
   PresetsPullReport,
 } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -24,7 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import { Progress } from "../ui/progress";
+import { OperationProgress } from "../ui/operation-progress";
 import { CheckoutOptionsForm } from "./CheckoutOptionsForm";
 import { CheckoutSuccessReport } from "./CheckoutSuccessReport";
 
@@ -288,71 +287,57 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 latestNasBackup={latestNasBackup}
                 note={note}
                 includeSmartPreviews={includeSmartPreviews}
-                hasPhotoRootsConfigured={hasPhotoRootsConfigured}
-                loadingMedia={loadingMedia}
-                mediaSummary={mediaSummary}
-                stageableNasFolders={stageableNasFolders}
-                selectedStageFolders={selectedStageFolders}
-                selectedStageBytes={selectedStageBytes}
-                ssdRootOverride={ssdRootOverride}
-                verifyBlake3={verifyBlake3}
-                hasNasPresets={hasNasPresets}
-                pullPresets={pullPresets}
-                photoshopRunning={photoshopRunning}
                 running={running}
-                onNoteChange={setNote}
-                onIncludeSmartPreviewsChange={setIncludeSmartPreviews}
-                onToggleStageFolder={(relPath, checked) => {
-                  setSelectedStageFolders((prev) => {
-                    const next = new Set(prev);
-                    if (checked) next.add(relPath);
-                    else next.delete(relPath);
-                    return next;
-                  });
+                media={{
+                  hasPhotoRootsConfigured,
+                  loadingMedia,
+                  mediaSummary,
+                  stageableNasFolders,
+                  selectedStageFolders,
+                  selectedStageBytes,
+                  ssdRootOverride,
+                  verifyBlake3,
                 }}
-                onSelectAllStageFolders={() =>
-                  setSelectedStageFolders(new Set(stageableNasFolders.map((f) => f.relative_path)))
-                }
-                onClearStageFolders={() => setSelectedStageFolders(new Set())}
-                onSsdRootOverrideChange={setSsdRootOverride}
-                onBrowseSsdOverride={() => void handleBrowseSsdOverride()}
-                onVerifyBlake3Change={setVerifyBlake3}
-                onPullPresetsChange={(checked) => {
-                  pullPresetsTouchedRef.current = true;
-                  setPullPresets(checked);
+                presets={{
+                  hasNasPresets,
+                  pullPresets,
+                  photoshopRunning,
+                }}
+                actions={{
+                  onNoteChange: setNote,
+                  onIncludeSmartPreviewsChange: setIncludeSmartPreviews,
+                  onToggleStageFolder: (relPath, checked) => {
+                    setSelectedStageFolders((prev) => {
+                      const next = new Set(prev);
+                      if (checked) next.add(relPath);
+                      else next.delete(relPath);
+                      return next;
+                    });
+                  },
+                  onSelectAllStageFolders: () =>
+                    setSelectedStageFolders(
+                      new Set(stageableNasFolders.map((f) => f.relative_path)),
+                    ),
+                  onClearStageFolders: () => setSelectedStageFolders(new Set()),
+                  onSsdRootOverrideChange: setSsdRootOverride,
+                  onBrowseSsdOverride: () => void handleBrowseSsdOverride(),
+                  onVerifyBlake3Change: setVerifyBlake3,
+                  onPullPresetsChange: (checked) => {
+                    pullPresetsTouchedRef.current = true;
+                    setPullPresets(checked);
+                  },
                 }}
               />
 
               {running && (
-                <div className="space-y-2 border-t border-border pt-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-                      <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
-                      <span className="truncate">
-                        {cancelling
-                          ? "Cancelling and releasing NAS lease..."
-                          : progress?.message || "Starting checkout..."}
-                      </span>
-                    </span>
-                    <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {determinate && progress && (
-                        <span>
-                          {progressPct}% ({formatBytes(progress.bytes_processed)} /{" "}
-                          {formatBytes(progress.total_bytes)})
-                        </span>
-                      )}
-                      {progress && progress.rate_mb_s > 0.05 && (
-                        <span className="text-info-foreground">
-                          {progress.rate_mb_s.toFixed(1)} MB/s
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <Progress
-                    value={Math.max(2, progressPct)}
-                    className={`h-2 ${determinate ? "" : "animate-pulse"}`}
-                  />
-                </div>
+                <OperationProgress
+                  progress={progress}
+                  progressPct={Math.max(2, progressPct)}
+                  determinate={determinate}
+                  cancelling={cancelling}
+                  defaultMessage="Starting checkout..."
+                  cancellingMessage="Cancelling and releasing NAS lease..."
+                />
               )}
             </>
           )}

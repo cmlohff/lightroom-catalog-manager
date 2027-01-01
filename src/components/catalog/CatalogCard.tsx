@@ -5,7 +5,7 @@ import { Badge } from "../ui/badge";
 import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from "../ui/card";
 import { Separator } from "../ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
-import { CatalogCardActions } from "./CatalogCardActions";
+import { type CatalogActions, CatalogCardActions } from "./CatalogCardActions";
 import { CatalogCardBanners } from "./CatalogCardBanners";
 import { CatalogCardMetrics } from "./CatalogCardMetrics";
 
@@ -15,14 +15,7 @@ interface CatalogCardProps {
   nasReachable: boolean;
   nasTargetPath?: string;
   hasPhotoRootsConfigured?: boolean;
-  onSnapshot: (catalog: CatalogInfo) => void;
-  onRestore: (catalog: CatalogInfo) => void;
-  onViewBackups: (catalog: CatalogInfo) => void;
-  onCheckout: (catalog: CatalogInfo) => void;
-  onCheckin: (catalog: CatalogInfo) => void;
-  onPullCheckin: (catalog: CatalogInfo) => void;
-  onForceRelease: (catalog: CatalogInfo) => void;
-  onTravelMedia?: (catalog: CatalogInfo) => void;
+  actions: CatalogActions;
 }
 
 export const CatalogCard: React.FC<CatalogCardProps> = ({
@@ -31,14 +24,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
   nasReachable,
   nasTargetPath,
   hasPhotoRootsConfigured = false,
-  onSnapshot,
-  onRestore,
-  onViewBackups,
-  onCheckout,
-  onCheckin,
-  onPullCheckin,
-  onForceRelease,
-  onTravelMedia,
+  actions,
 }) => {
   const status = catalog.checkout_status;
   const isCheckedOutHere = status.state === "CheckedOutHere";
@@ -130,8 +116,8 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
           catalog={catalog}
           disabled={disabled}
           nasReachable={nasReachable}
-          onPullCheckin={onPullCheckin}
-          onViewBackups={onViewBackups}
+          onPullCheckin={actions.onPullCheckin}
+          onViewBackups={actions.onViewBackups}
         />
         <CatalogCardMetrics catalog={catalog} nasTooltip={nasTooltip} />
       </CardContent>
@@ -147,13 +133,7 @@ export const CatalogCard: React.FC<CatalogCardProps> = ({
           canCheckout={canCheckout}
           isCheckedOutHere={isCheckedOutHere}
           isCheckedOutElsewhere={isCheckedOutElsewhere}
-          onSnapshot={onSnapshot}
-          onRestore={onRestore}
-          onViewBackups={onViewBackups}
-          onCheckout={onCheckout}
-          onCheckin={onCheckin}
-          onForceRelease={onForceRelease}
-          onTravelMedia={onTravelMedia}
+          actions={actions}
         />
       </CardFooter>
     </Card>

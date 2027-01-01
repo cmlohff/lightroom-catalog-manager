@@ -12,6 +12,17 @@ import type { CatalogInfo } from "../../types";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
+export interface CatalogActions {
+  onSnapshot: (catalog: CatalogInfo) => void;
+  onRestore: (catalog: CatalogInfo) => void;
+  onViewBackups: (catalog: CatalogInfo) => void;
+  onCheckout: (catalog: CatalogInfo) => void;
+  onCheckin: (catalog: CatalogInfo) => void;
+  onPullCheckin: (catalog: CatalogInfo) => void;
+  onForceRelease: (catalog: CatalogInfo) => void;
+  onTravelMedia?: (catalog: CatalogInfo) => void;
+}
+
 interface CatalogCardActionsProps {
   catalog: CatalogInfo;
   disabled: boolean;
@@ -20,13 +31,7 @@ interface CatalogCardActionsProps {
   canCheckout: boolean;
   isCheckedOutHere: boolean;
   isCheckedOutElsewhere: boolean;
-  onSnapshot: (catalog: CatalogInfo) => void;
-  onRestore: (catalog: CatalogInfo) => void;
-  onViewBackups: (catalog: CatalogInfo) => void;
-  onCheckout: (catalog: CatalogInfo) => void;
-  onCheckin: (catalog: CatalogInfo) => void;
-  onForceRelease: (catalog: CatalogInfo) => void;
-  onTravelMedia?: (catalog: CatalogInfo) => void;
+  actions: CatalogActions;
 }
 
 export const CatalogCardActions: React.FC<CatalogCardActionsProps> = ({
@@ -37,14 +42,17 @@ export const CatalogCardActions: React.FC<CatalogCardActionsProps> = ({
   canCheckout,
   isCheckedOutHere,
   isCheckedOutElsewhere,
-  onSnapshot,
-  onRestore,
-  onViewBackups,
-  onCheckout,
-  onCheckin,
-  onForceRelease,
-  onTravelMedia,
+  actions,
 }) => {
+  const {
+    onSnapshot,
+    onRestore,
+    onViewBackups,
+    onCheckout,
+    onCheckin,
+    onForceRelease,
+    onTravelMedia,
+  } = actions;
   if (catalog.is_nas_only) {
     return (
       <>

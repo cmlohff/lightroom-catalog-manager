@@ -1,5 +1,7 @@
-use crate::commands::catalog_commands::normalize_windows_path;
-use crate::core::archiver::{execute_snapshot_cancellable, SnapshotExecutionOptions};
+use crate::core::archiver::{
+    execute_snapshot_cancellable, post_snapshot_housekeeping, resolve_catalog_stem_for_guard,
+    PostSnapshotHousekeepingOptions, SnapshotExecutionOptions,
+};
 use crate::core::checkout::{
     bundle_smart_previews_cancellable, check_checkin_conflicts as core_check_checkin_conflicts,
     ensure_not_checked_out_elsewhere, execute_checkin_cancellable, execute_checkout_cancellable,
@@ -8,11 +10,11 @@ use crate::core::checkout::{
 };
 use crate::core::config::load_settings;
 use crate::core::media::{
-    stage_catalog_media_cancellable, sync_catalog_media_to_nas_cancellable,
-    write_nas_media_manifest, ReturnMediaOptions, StageMediaOptions,
+    stage_catalog_media_cancellable, sync_catalog_media_to_nas_cancellable, ReturnMediaOptions,
+    StageMediaOptions,
 };
+use crate::core::platform::normalize_windows_path;
 use crate::core::progress::{OperationRegistry, OPERATION_CANCELLED};
-use crate::core::retention::{evaluate_directory_retention, prune_backup_files};
 use crate::models::{
     CheckinConflictReport, CheckinReport, CheckinRequest, CheckoutReport, CheckoutRequest,
     PrepareTravelBundleReport, PrepareTravelBundleRequest, ProgressEvent, PullCheckinReport,
@@ -50,7 +52,7 @@ pub async fn prepare_travel_bundle(
 
     tokio::task::spawn_blocking(move || {
         let _op_guard = op_guard;
-        if let Some(stem) = crate::commands::backup_commands::resolve_catalog_stem_for_guard(
+        if let Some(stem) = resolve_catalog_stem_for_guard(
             &request.catalog_dir,
             request.catalog_name.as_deref(),
         ) {
@@ -116,58 +118,19 @@ pub async fn prepare_travel_bundle(
             }
         }
 
-        if snapshot.nas_replicated {
-            let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
-            let ssd_photo_root = normalize_windows_path(&settings.travel_ssd_photo_root);
-            if !nas_photo_root.is_empty() || !ssd_photo_root.is_empty() {
-                let lrcat = Path::new(&request.catalog_dir)
-                    .join(format!("{}.lrcat", snapshot.catalog_name));
-                let nas_catalog_dir = Path::new(&nas_target).join(&snapshot.catalog_name);
-                if let Err(e) = write_nas_media_manifest(
-                    &snapshot.catalog_name,
-                    &lrcat,
-                    &nas_catalog_dir,
-                    &nas_photo_root,
-                    &ssd_photo_root,
-                ) {
-                    tracing::warn!(
-                        catalog = %snapshot.catalog_name,
-                        error = %e,
-                        "Failed to write NAS media_manifest.json after travel bundle"
-                    );
-                }
-            }
-        }
-
-        crate::core::scanner::clear_dir_size_cache();
-
-        if settings.auto_prune_after_snapshot {
-            let catalog_stem = &snapshot.catalog_name;
-            let local_backups_dir = Path::new(&request.catalog_dir).join("Backups");
-            if let Ok(ret) = evaluate_directory_retention(
-                &local_backups_dir,
-                catalog_stem,
-                settings.retention_count,
-                false,
-            ) {
-                let to_prune: Vec<String> =
-                    ret.expired_candidates.into_iter().map(|c| c.path).collect();
-                let _ = prune_backup_files(&to_prune);
-            }
-            if snapshot.nas_replicated {
-                let nas_catalog_dir = Path::new(&nas_target).join(catalog_stem);
-                if let Ok(ret) = evaluate_directory_retention(
-                    &nas_catalog_dir,
-                    catalog_stem,
-                    settings.retention_count,
-                    true,
-                ) {
-                    let to_prune: Vec<String> =
-                        ret.expired_candidates.into_iter().map(|c| c.path).collect();
-                    let _ = prune_backup_files(&to_prune);
-                }
-            }
-        }
+        let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
+        let ssd_photo_root = normalize_windows_path(&settings.travel_ssd_photo_root);
+        post_snapshot_housekeeping(&PostSnapshotHousekeepingOptions {
+            catalog_dir: Path::new(&request.catalog_dir),
+            catalog_name: &snapshot.catalog_name,
+            nas_target: &nas_target,
+            nas_replicated: snapshot.nas_replicated,
+            nas_photo_root: &nas_photo_root,
+            ssd_photo_root: &ssd_photo_root,
+            auto_prune: settings.auto_prune_after_snapshot,
+            retention_count: settings.retention_count,
+            context_label: "travel_bundle",
+        });
 
         let _ = on_progress.send(ProgressEvent {
             phase: "Complete".to_string(),
@@ -455,52 +418,17 @@ pub async fn checkin_catalog(
 
         report.media_return_report = media_return_report;
 
-        if !nas_photo_root.is_empty() || !ssd_photo_root.is_empty() {
-            let lrcat = Path::new(&request.catalog_dir)
-                .join(format!("{}.lrcat", report.catalog_name));
-            let nas_catalog_dir = Path::new(&nas_target).join(&report.catalog_name);
-            if let Err(e) = write_nas_media_manifest(
-                &report.catalog_name,
-                &lrcat,
-                &nas_catalog_dir,
-                &nas_photo_root,
-                &ssd_photo_root,
-            ) {
-                tracing::warn!(
-                    catalog = %report.catalog_name,
-                    error = %e,
-                    "Failed to write NAS media_manifest.json after check-in"
-                );
-            }
-        }
-
-        crate::core::scanner::clear_dir_size_cache();
-
-        if settings.auto_prune_after_snapshot {
-            let catalog_stem = &report.catalog_name;
-            let local_backups_dir = Path::new(&request.catalog_dir).join("Backups");
-            if let Ok(ret) = evaluate_directory_retention(
-                &local_backups_dir,
-                catalog_stem,
-                settings.retention_count,
-                false,
-            ) {
-                let to_prune: Vec<String> =
-                    ret.expired_candidates.into_iter().map(|c| c.path).collect();
-                let _ = prune_backup_files(&to_prune);
-            }
-            let nas_catalog_dir = Path::new(&nas_target).join(catalog_stem);
-            if let Ok(ret) = evaluate_directory_retention(
-                &nas_catalog_dir,
-                catalog_stem,
-                settings.retention_count,
-                true,
-            ) {
-                let to_prune: Vec<String> =
-                    ret.expired_candidates.into_iter().map(|c| c.path).collect();
-                let _ = prune_backup_files(&to_prune);
-            }
-        }
+        post_snapshot_housekeeping(&PostSnapshotHousekeepingOptions {
+            catalog_dir: Path::new(&request.catalog_dir),
+            catalog_name: &report.catalog_name,
+            nas_target: &nas_target,
+            nas_replicated: true,
+            nas_photo_root: &nas_photo_root,
+            ssd_photo_root: &ssd_photo_root,
+            auto_prune: settings.auto_prune_after_snapshot,
+            retention_count: settings.retention_count,
+            context_label: "checkin",
+        });
 
         Ok(report)
     })

@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
-import { Progress } from "./ui/progress";
+import { OperationProgress } from "./ui/operation-progress";
 
 interface PullCheckinModalProps {
   catalog: CatalogInfo | null;
@@ -135,25 +135,15 @@ export const PullCheckinModal: React.FC<PullCheckinModalProps> = ({
               )}
 
               {running && (
-                <div className="space-y-2 border-t border-border pt-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-                      <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
-                      <span className="truncate">
-                        {progress?.message || "Pulling check-in from NAS..."}
-                      </span>
-                    </span>
-                    {determinate && (
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {progressPct}%
-                      </span>
-                    )}
-                  </div>
-                  <Progress
-                    value={progressPct}
-                    className={`h-2 ${determinate ? "" : "animate-pulse"}`}
-                  />
-                </div>
+                <OperationProgress
+                  progress={progress}
+                  progressPct={progressPct}
+                  determinate={determinate}
+                  cancelling={cancelling}
+                  defaultMessage="Pulling check-in from NAS..."
+                  cancellingMessage="Cancelling pull operation..."
+                  showByteDetails={false}
+                />
               )}
             </>
           )}

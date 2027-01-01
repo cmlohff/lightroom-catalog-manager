@@ -53,10 +53,20 @@ let bumpType = "patch"; // 'patch' | 'minor' | 'major'
 let noBump = false;
 let customVersion = null;
 
+function requireFlagValue(flag, index) {
+  const val = args[index + 1];
+  if (!val || val.startsWith("-")) {
+    console.error(`\n[ERROR] Flag '${flag}' requires a value.`);
+    process.exit(1);
+  }
+  return val;
+}
+
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
-  if ((arg === "--out" || arg === "--target") && args[i + 1]) {
-    targetDir = args[++i];
+  if (arg === "--out" || arg === "--target") {
+    targetDir = requireFlagValue(arg, i);
+    i++;
   } else if (arg === "--no-build") {
     skipBuild = true;
   } else if (arg === "--skip-verify") {
@@ -73,10 +83,27 @@ for (let i = 0; i < args.length; i++) {
     bumpType = "minor";
   } else if (arg === "--major") {
     bumpType = "major";
-  } else if ((arg === "--bump" || arg === "-b") && args[i + 1]) {
-    bumpType = args[++i].toLowerCase();
-  } else if (arg === "--version" && args[i + 1]) {
-    customVersion = args[++i];
+  } else if (arg === "--bump" || arg === "-b") {
+    bumpType = requireFlagValue(arg, i).toLowerCase();
+    i++;
+    if (!["patch", "minor", "major"].includes(bumpType)) {
+      console.error(
+        `\n[ERROR] Invalid --bump value '${bumpType}'. Expected patch, minor, or major.`,
+      );
+      process.exit(1);
+    }
+  } else if (arg === "--version") {
+    customVersion = requireFlagValue(arg, i);
+    i++;
+    if (!/^\d+\.\d+\.\d+$/.test(customVersion)) {
+      console.error(
+        `\n[ERROR] Invalid --version '${customVersion}'. Expected semantic version MAJOR.MINOR.PATCH (e.g. 1.9.0).`,
+      );
+      process.exit(1);
+    }
+  } else {
+    console.error(`\n[ERROR] Unknown flag '${arg}'.`);
+    process.exit(1);
   }
 }
 

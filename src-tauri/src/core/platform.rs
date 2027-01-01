@@ -96,3 +96,19 @@ pub fn get_available_space(path: &Path) -> Option<u64> {
         None
     }
 }
+
+/// Normalizes drive and UNC Windows paths (forward slashes -> backslashes, collapsing duplicate
+/// separators inside UNC roots while preserving the leading `\\`).
+pub fn normalize_windows_path(p: &str) -> String {
+    let trimmed = p.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let converted = trimmed.replace('/', "\\");
+    if let Some(rest) = converted.strip_prefix(r"\\") {
+        let segments: Vec<&str> = rest.split('\\').filter(|s| !s.is_empty()).collect();
+        format!(r"\\{}", segments.join("\\"))
+    } else {
+        converted
+    }
+}

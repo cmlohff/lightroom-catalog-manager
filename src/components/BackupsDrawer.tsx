@@ -1,4 +1,4 @@
-import { AlertCircle, Ban, CheckCircle2, History, Loader2, Trash2 } from "lucide-react";
+import { AlertCircle, History } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useCancellableOperation } from "../hooks/useCancellableOperation";
@@ -6,7 +6,7 @@ import { formatIpcError } from "../lib/errors";
 import { api } from "../services/ipc";
 import type { BackupFileMeta, CatalogInfo, RetentionReport } from "../types";
 import { formatBytes } from "../utils/format";
-import { BackupArchiveRow } from "./backups/BackupArchiveRow";
+import { BackupsListTab } from "./BackupsListTab";
 import { QuarantineTab } from "./backups/QuarantineTab";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -38,25 +38,6 @@ interface BackupsDrawerProps {
   onClose: () => void;
   onRestoreFromBackup: (backupPath: string) => void;
   onDataChanged: () => void;
-}
-
-function formatRelativeTime(dateStr: string): string {
-  try {
-    const normalized = dateStr.replace(" ", "T");
-    const d = new Date(normalized);
-    if (Number.isNaN(d.getTime())) return dateStr.split(" ")[0];
-    const diffMs = Date.now() - d.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    if (diffMins < 1) return "Just now";
-    if (diffMins < 60) return `${diffMins}m ago`;
-    const diffHours = Math.floor(diffMins / 60);
-    if (diffHours < 24) return `${diffHours}h ago`;
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 30) return `${diffDays}d ago`;
-    return dateStr.split(" ")[0];
-  } catch {
-    return dateStr;
-  }
 }
 
 export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
@@ -117,7 +98,6 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       setRetentionReport(ret);
     } catch (err: unknown) {
       setActionError(formatIpcError(err, "Failed to load backups"));
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -145,7 +125,6 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       setConfirmAction(null);
     } catch (err: unknown) {
       setActionError(formatIpcError(err, "Failed to prune expired backups"));
-      console.error(err);
     } finally {
       setDeleting(false);
       onRunningChange?.(false);
@@ -174,7 +153,6 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       setConfirmAction(null);
     } catch (err: unknown) {
       setActionError(formatIpcError(err, "Failed to delete backup"));
-      console.error(err);
     } finally {
       setDeleting(false);
       onRunningChange?.(false);
@@ -203,7 +181,6 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
       setConfirmAction(null);
     } catch (err: unknown) {
       setActionError(formatIpcError(err, "Failed to delete quarantined files"));
-      console.error(err);
     } finally {
       setDeleting(false);
       onRunningChange?.(false);
@@ -340,107 +317,32 @@ export const BackupsDrawer: React.FC<BackupsDrawerProps> = ({
                 </Alert>
               )}
 
-              <TabsContent value="backups" className="mt-0 space-y-4">
-                {retentionReport && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-3.5">
-                    <div className="space-y-0.5">
-                      <h3 className="text-xs font-semibold text-foreground">
-                        Retention Policy Status
-                      </h3>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        Keep latest{" "}
-                        <strong className="font-mono font-semibold text-foreground">
-                          {retentionLimit}
-                        </strong>{" "}
-                        local backups
-                      </p>
-                    </div>
-                    {retentionReport.expired_candidates.length > 0 && (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="h-8 text-xs tabular-nums"
-                        onClick={handlePruneExpired}
-                        disabled={deleting || isBusy}
-                      >
-                        <Trash2 className="size-4" strokeWidth={1.75} />
-                        Prune {retentionReport.expired_candidates.length} Expired (
-                        {formatBytes(retentionReport.bytes_reclaimable)})
-                      </Button>
-                    )}
-                  </div>
-                )}
-
-                {quarantinedFiles.length > 0 && (
-                  <Alert
-                    variant="warning"
-                    className="flex items-center justify-between gap-3 py-2.5"
-                  >
-                    <div className="flex items-center gap-2">
-                      <AlertCircle className="size-4 shrink-0" strokeWidth={1.75} />
-                      <span className="text-xs font-medium tabular-nums">
-                        {quarantinedFiles.length} quarantined item
-                        {quarantinedFiles.length === 1 ? "" : "s"} found
-                      </span>
-                    </div>
-                    <Button variant="outline" size="xs" onClick={() => setActiveTab("quarantine")}>
-                      Review
-                    </Button>
-                  </Alert>
-                )}
-
-                {pushNotice && (
-                  <Alert variant={pushNotice.kind === "success" ? "positive" : "muted"}>
-                    {pushNotice.kind === "success" ? (
-                      <CheckCircle2 className="size-4" strokeWidth={1.75} />
-                    ) : (
-                      <Ban className="size-4" strokeWidth={1.75} />
-                    )}
-                    <AlertDescription className="text-xs">{pushNotice.text}</AlertDescription>
-                  </Alert>
-                )}
-
-                <div className="space-y-2.5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">
-                    Discovered Archives ({backups.length})
-                  </h3>
-
-                  {loading ? (
-                    <div className="flex items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
-                      <Loader2 className="size-4 animate-spin" strokeWidth={1.75} />
-                      Scanning backups...
-                    </div>
-                  ) : backups.length > 0 ? (
-                    <div className="space-y-2">
-                      {backups.map((b) => (
-                        <BackupArchiveRow
-                          key={b.path}
-                          backup={b}
-                          relativeTime={formatRelativeTime(b.created_at)}
-                          isCopied={copiedPath === b.path}
-                          isPushingThis={pushingPath === b.path}
-                          isBusy={isBusy}
-                          deleting={deleting}
-                          nasReachable={nasReachable}
-                          pushCancelling={pushOp.cancelling}
-                          pushProgress={pushOp.progress}
-                          onPushToNas={handlePushToNas}
-                          onCancelPush={pushOp.cancel}
-                          onCopyPath={handleCopyPath}
-                          onRestore={(path) => {
-                            onClose();
-                            onRestoreFromBackup(path);
-                          }}
-                          onDelete={handleDeleteSingle}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="rounded-[var(--ui-radius-btn)] border border-border/70 bg-muted p-8 text-center text-xs text-muted-foreground">
-                      No backup archives found locally or on NAS.
-                    </div>
-                  )}
-                </div>
+              <TabsContent value="backups" className="mt-0">
+                <BackupsListTab
+                  backups={backups}
+                  retentionReport={retentionReport}
+                  retentionLimit={retentionLimit}
+                  quarantinedCount={quarantinedFiles.length}
+                  pushNotice={pushNotice}
+                  loading={loading}
+                  deleting={deleting}
+                  isBusy={isBusy}
+                  copiedPath={copiedPath}
+                  pushingPath={pushingPath}
+                  nasReachable={nasReachable}
+                  pushCancelling={pushOp.cancelling}
+                  pushProgress={pushOp.progress}
+                  onPruneExpired={handlePruneExpired}
+                  onOpenQuarantineTab={() => setActiveTab("quarantine")}
+                  onPushToNas={handlePushToNas}
+                  onCancelPush={pushOp.cancel}
+                  onCopyPath={handleCopyPath}
+                  onRestore={(path) => {
+                    onClose();
+                    onRestoreFromBackup(path);
+                  }}
+                  onDelete={handleDeleteSingle}
+                />
               </TabsContent>
 
               <TabsContent value="quarantine" className="mt-0">

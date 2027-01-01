@@ -20,12 +20,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 
-interface CheckoutOptionsFormProps {
-  catalog: CatalogInfo;
-  loadingMeta: boolean;
-  latestNasBackup: BackupFileMeta | null;
-  note: string;
-  includeSmartPreviews: boolean;
+export interface CheckoutMediaOptions {
   hasPhotoRootsConfigured: boolean;
   loadingMedia: boolean;
   mediaSummary: CatalogMediaSummary | null;
@@ -34,10 +29,15 @@ interface CheckoutOptionsFormProps {
   selectedStageBytes: number;
   ssdRootOverride: string;
   verifyBlake3: boolean;
+}
+
+export interface CheckoutPresetsOptions {
   hasNasPresets: boolean;
   pullPresets: boolean;
   photoshopRunning: boolean;
-  running: boolean;
+}
+
+export interface CheckoutFormActions {
   onNoteChange: (value: string) => void;
   onIncludeSmartPreviewsChange: (checked: boolean) => void;
   onToggleStageFolder: (relPath: string, checked: boolean) => void;
@@ -49,34 +49,51 @@ interface CheckoutOptionsFormProps {
   onPullPresetsChange: (checked: boolean) => void;
 }
 
+interface CheckoutOptionsFormProps {
+  catalog: CatalogInfo;
+  loadingMeta: boolean;
+  latestNasBackup: BackupFileMeta | null;
+  note: string;
+  includeSmartPreviews: boolean;
+  running: boolean;
+  media: CheckoutMediaOptions;
+  presets: CheckoutPresetsOptions;
+  actions: CheckoutFormActions;
+}
+
 export const CheckoutOptionsForm: React.FC<CheckoutOptionsFormProps> = ({
   catalog,
   loadingMeta,
   latestNasBackup,
   note,
   includeSmartPreviews,
-  hasPhotoRootsConfigured,
-  loadingMedia,
-  mediaSummary,
-  stageableNasFolders,
-  selectedStageFolders,
-  selectedStageBytes,
-  ssdRootOverride,
-  verifyBlake3,
-  hasNasPresets,
-  pullPresets,
-  photoshopRunning,
   running,
-  onNoteChange,
-  onIncludeSmartPreviewsChange,
-  onToggleStageFolder,
-  onSelectAllStageFolders,
-  onClearStageFolders,
-  onSsdRootOverrideChange,
-  onBrowseSsdOverride,
-  onVerifyBlake3Change,
-  onPullPresetsChange,
+  media,
+  presets,
+  actions,
 }) => {
+  const {
+    hasPhotoRootsConfigured,
+    loadingMedia,
+    mediaSummary,
+    stageableNasFolders,
+    selectedStageFolders,
+    selectedStageBytes,
+    ssdRootOverride,
+    verifyBlake3,
+  } = media;
+  const { hasNasPresets, pullPresets, photoshopRunning } = presets;
+  const {
+    onNoteChange,
+    onIncludeSmartPreviewsChange,
+    onToggleStageFolder,
+    onSelectAllStageFolders,
+    onClearStageFolders,
+    onSsdRootOverrideChange,
+    onBrowseSsdOverride,
+    onVerifyBlake3Change,
+    onPullPresetsChange,
+  } = actions;
   return (
     <>
       <p className="text-sm text-muted-foreground">

@@ -14,6 +14,10 @@
     Skip compilation and publish the existing release binary.
 .PARAMETER Bundle
     Build installers (NSIS/MSI) in addition to the standalone executable.
+.PARAMETER AllowDirty
+    Allow publishing even when the Git working tree has uncommitted changes.
+.PARAMETER SkipVerify
+    Skip the pre-flight verification suite.
 #>
 param(
     [Alias("TargetDir")]
@@ -21,7 +25,9 @@ param(
     [ValidateSet("patch", "minor", "major", "none")]
     [string]$Bump = "patch",
     [switch]$SkipBuild,
-    [switch]$Bundle
+    [switch]$Bundle,
+    [switch]$AllowDirty,
+    [switch]$SkipVerify
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,6 +49,12 @@ if ($SkipBuild) {
 }
 if ($Bundle) {
     $nodeArgs += "--bundle"
+}
+if ($AllowDirty) {
+    $nodeArgs += "--allow-dirty"
+}
+if ($SkipVerify) {
+    $nodeArgs += "--skip-verify"
 }
 
 & node @nodeArgs

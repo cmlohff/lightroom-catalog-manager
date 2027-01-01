@@ -1,10 +1,10 @@
-use crate::commands::catalog_commands::normalize_windows_path;
 use crate::core::archiver::{
-    execute_snapshot_cancellable, replicate_archive_to_nas, SnapshotExecutionOptions,
+    execute_snapshot_cancellable, post_snapshot_housekeeping, replicate_archive_to_nas,
+    resolve_catalog_stem_for_guard, PostSnapshotHousekeepingOptions, SnapshotExecutionOptions,
 };
 use crate::core::checkout::ensure_not_checked_out_elsewhere;
 use crate::core::config::load_settings;
-use crate::core::media::write_nas_media_manifest;
+use crate::core::platform::normalize_windows_path;
 use crate::core::progress::{OperationRegistry, OPERATION_CANCELLED};
 use crate::core::restorer::execute_restore_cancellable;
 use crate::core::retention::{
@@ -21,38 +21,6 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use tauri::ipc::Channel;
 use tauri::State;
-
-/// Resolves the catalog stem from either an explicit `catalog_name` or a single `.lrcat` file
-/// in `catalog_dir`, so checkout lease guardrails apply reliably before snapshot or restore.
-pub fn resolve_catalog_stem_for_guard(
-    catalog_dir: &str,
-    catalog_name: Option<&str>,
-) -> Option<String> {
-    if let Some(raw) = catalog_name.map(str::trim).filter(|s| !s.is_empty()) {
-        return Some(raw.strip_suffix(".lrcat").unwrap_or(raw).to_string());
-    }
-    let dir = Path::new(catalog_dir);
-    let mut stems = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_file() {
-                if let Some(ext) = p.extension() {
-                    if ext.eq_ignore_ascii_case("lrcat") {
-                        if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
-                            stems.push(stem.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if stems.len() == 1 {
-        stems.into_iter().next()
-    } else {
-        None
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct GuardedSnapshotOptions<'a> {
@@ -180,28 +148,6 @@ pub async fn create_snapshot(
 
         let report = match result {
             Ok(rep) => {
-                if rep.nas_replicated {
-                    let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
-                    let ssd_photo_root = normalize_windows_path(&settings.travel_ssd_photo_root);
-                    if !nas_photo_root.is_empty() || !ssd_photo_root.is_empty() {
-                        let lrcat = Path::new(&request.catalog_dir)
-                            .join(format!("{}.lrcat", rep.catalog_name));
-                        let nas_catalog_dir = Path::new(&nas_target).join(&rep.catalog_name);
-                        if let Err(e) = write_nas_media_manifest(
-                            &rep.catalog_name,
-                            &lrcat,
-                            &nas_catalog_dir,
-                            &nas_photo_root,
-                            &ssd_photo_root,
-                        ) {
-                            tracing::warn!(
-                                catalog = %rep.catalog_name,
-                                error = %e,
-                                "Failed to write NAS media_manifest.json after snapshot"
-                            );
-                        }
-                    }
-                }
                 tracing::info!(
                     operation_id = %op_id,
                     catalog = %rep.catalog_name,
@@ -224,35 +170,19 @@ pub async fn create_snapshot(
             }
         };
 
-        crate::core::scanner::clear_dir_size_cache();
-
-        // Auto prune if configured
-        if settings.auto_prune_after_snapshot {
-            let catalog_stem = &report.catalog_name;
-            let local_backups_dir = Path::new(&request.catalog_dir).join("Backups");
-            if let Ok(ret) = evaluate_directory_retention(
-                &local_backups_dir,
-                catalog_stem,
-                settings.retention_count,
-                false,
-            ) {
-                let to_prune: Vec<String> = ret.expired_candidates.into_iter().map(|c| c.path).collect();
-                let _ = prune_backup_files(&to_prune);
-            }
-
-            if report.nas_replicated {
-                let nas_catalog_dir = Path::new(&nas_target).join(catalog_stem);
-                if let Ok(ret) = evaluate_directory_retention(
-                    &nas_catalog_dir,
-                    catalog_stem,
-                    settings.retention_count,
-                    true,
-                ) {
-                    let to_prune: Vec<String> = ret.expired_candidates.into_iter().map(|c| c.path).collect();
-                    let _ = prune_backup_files(&to_prune);
-                }
-            }
-        }
+        let nas_photo_root = normalize_windows_path(&settings.nas_photo_root);
+        let ssd_photo_root = normalize_windows_path(&settings.travel_ssd_photo_root);
+        post_snapshot_housekeeping(&PostSnapshotHousekeepingOptions {
+            catalog_dir: Path::new(&request.catalog_dir),
+            catalog_name: &report.catalog_name,
+            nas_target: &nas_target,
+            nas_replicated: report.nas_replicated,
+            nas_photo_root: &nas_photo_root,
+            ssd_photo_root: &ssd_photo_root,
+            auto_prune: settings.auto_prune_after_snapshot,
+            retention_count: settings.retention_count,
+            context_label: "snapshot",
+        });
 
         Ok(report)
     })

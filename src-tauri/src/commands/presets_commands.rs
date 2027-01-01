@@ -1,4 +1,4 @@
-use crate::commands::catalog_commands::normalize_windows_path;
+use crate::core::platform::normalize_windows_path;
 use crate::core::config::load_settings;
 use crate::core::presets::{
     compute_presets_diff, list_presets_rollbacks as core_list_presets_rollbacks,

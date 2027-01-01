@@ -52,7 +52,7 @@ function renderCard(
         nasReachable={true}
         nasTargetPath="\\\\nas\\photos\\backups"
         hasPhotoRootsConfigured={true}
-        {...callbacks}
+        actions={callbacks}
         {...props}
       />
     </TooltipProvider>,
