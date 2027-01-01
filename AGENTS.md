@@ -2,17 +2,16 @@
 
 ## Build & Publishing Invariant
 
-Whenever application code changes (Rust backend or React frontend) are completed and verified with tests, you **MUST** compile a release build and publish the resulting versioned executable to the destination directory (unless the user explicitly asks to skip building/publishing):
-`C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager`
+Whenever application code changes (Rust backend or React frontend) are completed and verified with tests, you **MUST** compile a release build and publish the resulting versioned executable to the configured release destination directory (`$env:LCM_PUBLISH_DIR` or `--out <release-dir>`, unless the user explicitly asks to skip building/publishing).
 
 ### Requirements
 1. **Local Build vs. Release Publishing:**
    - Pure local build (no version bump, no publishing): `npm.cmd run build` (runs `build:frontend` + `npx tauri build --no-bundle`).
    - Automated release & publish (runs verification gate, bumps version across manifests, compiles standalone `.exe`, publishes it, and clears older release binaries from the destination directory):
      ```powershell
-     node scripts/publish.mjs --out "C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"
+     node scripts/publish.mjs --out "<path-to-release-dir>"
      ```
-     *(Or set `$env:LCM_PUBLISH_DIR = "C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager"` and run `npm.cmd run release` / `npm.cmd run release:minor` / `.\scripts\publish.ps1`.)*
+     *(Or set `$env:LCM_PUBLISH_DIR = "<path-to-release-dir>"` and run `npm.cmd run release` / `npm.cmd run release:minor` / `.\scripts\publish.ps1`.)*
 2. **Versioned Executable Naming & Semantic Bumping:** The published executable filename **MUST** adhere to:
    ```text
    lightroom-catalog-manager_<MAJOR>.<MINOR>.<PATCH>.exe
@@ -22,7 +21,7 @@ Whenever application code changes (Rust backend or React frontend) are completed
    - **Minor (`--minor`):** Bump `MINOR` when adding new features, extra drawer tools, settings, or backward-compatible capabilities.
    - **Major (`--major`):** Bump `MAJOR` for architectural rewrites, breaking schema shifts, or major fundamental changes to what the application does.
 3. **Clear Older Releases:** After copying the new versioned executable, `scripts/publish.mjs` automatically deletes any older `lightroom-catalog-manager_*.exe` (and older installer `.exe`/`.msi`) files in the target release directory so only the latest release remains.
-4. **Availability & Fallbacks:** If `C:\Users\cmloh\My Drive\Software\lightroom-catalog-manager` is inaccessible or disconnected, alert the user and fall back to `./published/` while preserving the versioned naming convention.
+4. **Availability & Fallbacks:** If the configured release directory (`$env:LCM_PUBLISH_DIR` / `--out`) is inaccessible or disconnected, alert the user and fall back to `./published/` while preserving the versioned naming convention.
 
 ## Verification & Codebase Invariants
 
@@ -39,7 +38,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test real_catalog_smoke -- --i
 ```
 
 ### Guardrails
-1. **No Hardcoded Personal Paths:** Do not hardcode machine-specific paths (e.g., `C:\Users\cmloh\...`, `C:\Lightroom Catalogs`, `Z:\Photos\...`) in application code, defaults, or `scripts/publish.*`. Pass the Google Drive release path via `--out` or `LCM_PUBLISH_DIR` at publish time.
+1. **No Hardcoded Personal Paths:** Do not hardcode machine-specific paths (e.g., user home folders, personal Google Drive paths, or drive letters) in application code, defaults, docs, or `scripts/publish.*`. Pass any local release path via `--out` or `LCM_PUBLISH_DIR` at publish time.
 2. **Semantic `lohff-ui-kit` Theme Tokens:** Use Tailwind v4 semantic tokens bridged from `lohff-ui-kit` (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-positive`, `var(--ui-*)`, and primitives in `src/components/ui/*`) rather than hardcoded dark-only classes (e.g., `text-white` on card surfaces) so all themes and Dark/Light Mode remain legible.
 3. **Strict CSP Compatibility:** `src-tauri/tauri.conf.json` enforces `script-src 'self'`. Never add inline `<script>` blocks to `index.html`; run startup logic (such as theme hydration) in `src/main.tsx`.
 4. **Batch SMB Directory Scans (`fs::read_dir`):** Never call `Path::is_file()` or `fs::metadata()` in a per-file loop over NAS SMB paths. Batch folder inspection with a single `fs::read_dir()` per directory so Windows SMB returns filenames, sizes, and modified times inline without per-file network round-trips.

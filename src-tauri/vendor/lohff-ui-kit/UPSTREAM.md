@@ -9,4 +9,4 @@
 
 Cargo (including 1.99.1) cannot fetch SHA-256 Git dependencies directly: `libgit2` rejects `unknown remote object format 'sha256'`, and even with `net.git-fetch-with-cli = true` Cargo initializes its bare cache repository as SHA-1 (`fatal: mismatched algorithms: client sha1; server sha256`).
 
-Vendoring this zero-dependency generated crate mirrors `src/styles/ui-kit/` and keeps builds portable across machines and CI. To update, copy `targets/rust/{Cargo.toml,README.md,src/lib.rs}` from the latest `lohff-ui-kit` commit and update the commit hash above.
+Vendoring this zero-dependency generated crate mirrors `src/styles/ui-kit/` and keeps builds fully self-contained across machines, CI, and public contributors (no access to the upstream repository is required to build or test this project). Licensed under the MIT License (see `LICENSE` in this directory). To update, copy `targets/rust/{Cargo.toml,README.md,src/lib.rs}` from the latest `lohff-ui-kit` commit and update the commit hash above.

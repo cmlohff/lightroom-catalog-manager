@@ -4,6 +4,14 @@
   "version": "1.8.6",
   "author": "Christopher Lohff",
   "license": "MIT",
+  "homepage": "https://github.com/cmlohff/lightroom-catalog-manager#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cmlohff/lightroom-catalog-manager.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cmlohff/lightroom-catalog-manager/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
