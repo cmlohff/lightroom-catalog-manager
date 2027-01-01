@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BackupsDrawer } from "../components/BackupsDrawer";
+import { BackupsDrawer } from "../components/backups/BackupsDrawer";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { api } from "../services/ipc";
 import type { BackupFileMeta, CatalogInfo } from "../types";

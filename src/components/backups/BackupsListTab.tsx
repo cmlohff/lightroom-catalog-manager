@@ -1,10 +1,10 @@
 import { AlertCircle, Ban, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 import type React from "react";
-import type { BackupFileMeta, ProgressEvent, RetentionReport } from "../types";
-import { formatBytes } from "../utils/format";
-import { BackupArchiveRow } from "./backups/BackupArchiveRow";
-import { Alert, AlertDescription } from "./ui/alert";
-import { Button } from "./ui/button";
+import { formatBytes } from "../../lib/format";
+import type { BackupFileMeta, ProgressEvent, RetentionReport } from "../../types";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
+import { BackupArchiveRow } from "./BackupArchiveRow";
 
 function formatRelativeTime(dateStr: string): string {
   try {

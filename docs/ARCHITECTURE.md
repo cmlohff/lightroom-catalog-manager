@@ -1,6 +1,6 @@
 # Lightroom Catalog Manager — Architecture
 
-This document is the living architectural reference for **Lightroom Catalog Manager**. Historical v1.0 design and review artifacts live in [docs/archive/](archive/).
+This document is the living architectural reference for **Lightroom Catalog Manager**.
 
 ---
 

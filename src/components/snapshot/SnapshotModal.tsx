@@ -4,9 +4,9 @@ import type React from "react";
 import { useState } from "react";
 import { useCancellableOperation } from "../../hooks/useCancellableOperation";
 import { formatIpcError } from "../../lib/errors";
+import { formatBytes } from "../../lib/format";
 import { api } from "../../services/ipc";
 import type { CatalogInfo, SmartPreviewsBundleReport, SnapshotReport } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import {

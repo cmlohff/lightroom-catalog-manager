@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, getLocalDriveLabel } from "../utils/format";
+import { formatBytes, getLocalDriveLabel } from "../lib/format";
 
 describe("formatBytes", () => {
   it("formats zero and non-positive values as 0 B", () => {

@@ -1,7 +1,7 @@
 import { AlertTriangle, FolderOpen, HelpCircle, Layers } from "lucide-react";
 import type React from "react";
+import { formatBytes } from "../../lib/format";
 import type { CatalogInfo } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";

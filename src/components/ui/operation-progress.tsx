@@ -1,7 +1,7 @@
 import { Loader2 } from "lucide-react";
 import type React from "react";
 import type { ProgressEvent } from "../../types";
-import { formatBytes } from "../../utils/format";
+import { formatBytes } from "../../lib/format";
 import { Progress } from "./progress";
 
 interface OperationProgressProps {

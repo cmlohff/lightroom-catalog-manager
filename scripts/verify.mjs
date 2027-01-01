@@ -180,20 +180,15 @@ function runStaticHygieneChecks() {
 
   // 5. Non-blocking warning: ensure all command modules in lib.rs are documented
   const archDocPath = path.join(projectRoot, "docs", "ARCHITECTURE.md");
-  const readmePath = path.join(projectRoot, "README.md");
-  if (fs.existsSync(libRsPath) && fs.existsSync(archDocPath) && fs.existsSync(readmePath)) {
+  if (fs.existsSync(libRsPath) && fs.existsSync(archDocPath)) {
     const libRs = fs.readFileSync(libRsPath, "utf-8");
     const archDoc = fs.readFileSync(archDocPath, "utf-8");
-    const readme = fs.readFileSync(readmePath, "utf-8");
     const cmdModules = [...libRs.matchAll(/use\s+commands::([a-z0-9_]+)::\*/g)].map((m) => m[1]);
     for (const modName of cmdModules) {
       if (!archDoc.includes(modName)) {
         console.warn(
           `[WARN] Command module "${modName}" is not documented in docs/ARCHITECTURE.md`,
         );
-      }
-      if (!readme.includes(`${modName}.rs`)) {
-        console.warn(`[WARN] Command module "${modName}.rs" is not listed in README.md`);
       }
     }
   }

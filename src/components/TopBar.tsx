@@ -1,8 +1,8 @@
 import { HardDrive, Layers, Moon, RefreshCw, Server, Settings, Sun } from "lucide-react";
 import type React from "react";
 import pkg from "../../package.json";
+import { formatBytes, getLocalDriveLabel } from "../lib/format";
 import type { EnvironmentStatus, PresetsDiffSummary } from "../types";
-import { formatBytes, getLocalDriveLabel } from "../utils/format";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";

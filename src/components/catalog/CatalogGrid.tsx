@@ -2,15 +2,15 @@ import { FolderOpen, Loader2, Search, Settings } from "lucide-react";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import type { CatalogInfo } from "../types";
-import { splitBytesForKpi } from "../utils/format";
-import { CatalogCard } from "./catalog/CatalogCard";
-import type { CatalogActions } from "./catalog/CatalogCardActions";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
-import { Card, CardContent } from "./ui/card";
-import { Input } from "./ui/input";
-import { KpiCard } from "./ui/kpi-card";
+import { splitBytesForKpi } from "../../lib/format";
+import type { CatalogInfo } from "../../types";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Card, CardContent } from "../ui/card";
+import { Input } from "../ui/input";
+import { KpiCard } from "../ui/kpi-card";
+import { CatalogCard } from "./CatalogCard";
+import type { CatalogActions } from "./CatalogCardActions";
 
 interface CatalogGridProps {
   catalogs: CatalogInfo[];

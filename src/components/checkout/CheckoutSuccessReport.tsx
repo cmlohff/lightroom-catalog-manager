@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import type React from "react";
+import { formatBytes } from "../../lib/format";
 import type { CheckoutReport, PresetsPullReport } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 
 interface CheckoutSuccessReportProps {

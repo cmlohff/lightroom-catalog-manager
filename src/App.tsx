@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BackupsDrawer } from "./components/BackupsDrawer";
-import { CatalogGrid } from "./components/CatalogGrid";
+import { BackupsDrawer } from "./components/backups/BackupsDrawer";
 import type { CatalogActions } from "./components/catalog/CatalogCardActions";
+import { CatalogGrid } from "./components/catalog/CatalogGrid";
 import { CheckinModal } from "./components/checkout/CheckinModal";
 import { CheckoutModal } from "./components/checkout/CheckoutModal";
-import { ForceReleaseModal } from "./components/ForceReleaseModal";
+import { ForceReleaseModal } from "./components/checkout/ForceReleaseModal";
+import { PullCheckinModal } from "./components/checkout/PullCheckinModal";
 import { TravelMediaModal } from "./components/media/TravelMediaModal";
-import { PullCheckinModal } from "./components/PullCheckinModal";
 import { PresetsSyncModal } from "./components/presets/PresetsSyncModal";
 import { RestoreModal } from "./components/RestoreModal";
 import { SettingsModal } from "./components/settings/SettingsModal";

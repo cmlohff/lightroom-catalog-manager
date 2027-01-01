@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ForceReleaseModal } from "../components/ForceReleaseModal";
-import { PullCheckinModal } from "../components/PullCheckinModal";
+import { ForceReleaseModal } from "../components/checkout/ForceReleaseModal";
+import { PullCheckinModal } from "../components/checkout/PullCheckinModal";
 import type { CatalogInfo, PullCheckinReport } from "../types";
 
 const pullCheckinMock = vi.fn();

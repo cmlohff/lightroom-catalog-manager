@@ -11,8 +11,8 @@ import {
   Trash2,
 } from "lucide-react";
 import type React from "react";
+import { formatBytes } from "../../lib/format";
 import type { BackupFileMeta, ProgressEvent } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Progress } from "../ui/progress";

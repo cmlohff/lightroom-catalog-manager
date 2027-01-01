@@ -1,11 +1,11 @@
 import { AlertTriangle, ShieldAlert, Unlock } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
-import { formatIpcError } from "../lib/errors";
-import { api } from "../services/ipc";
-import type { CatalogInfo } from "../types";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
+import { formatIpcError } from "../../lib/errors";
+import { api } from "../../services/ipc";
+import type { CatalogInfo } from "../../types";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Button } from "../ui/button";
 import {
   Dialog,
   DialogContent,
@@ -13,10 +13,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "./ui/dialog";
-import { Input } from "./ui/input";
-import { Label } from "./ui/label";
-import { toast } from "./ui/sonner";
+} from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { toast } from "../ui/sonner";
 
 interface ForceReleaseModalProps {
   catalog: CatalogInfo | null;

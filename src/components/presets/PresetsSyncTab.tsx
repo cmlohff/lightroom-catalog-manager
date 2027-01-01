@@ -1,12 +1,12 @@
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import type React from "react";
+import { formatBytes } from "../../lib/format";
 import type {
   PresetsDiffSummary,
   PresetsPullReport,
   PresetsPushReport,
   ProgressEvent,
 } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Checkbox } from "../ui/checkbox";

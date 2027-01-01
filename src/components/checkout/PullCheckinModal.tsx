@@ -1,11 +1,11 @@
 import { AlertTriangle, CheckCircle2, Download, Loader2 } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
-import { useCancellableOperation } from "../hooks/useCancellableOperation";
-import { api } from "../services/ipc";
-import type { CatalogInfo, PullCheckinReport } from "../types";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
-import { Button } from "./ui/button";
+import { useCancellableOperation } from "../../hooks/useCancellableOperation";
+import { api } from "../../services/ipc";
+import type { CatalogInfo, PullCheckinReport } from "../../types";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Button } from "../ui/button";
 import {
   Dialog,
   DialogContent,
@@ -13,8 +13,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "./ui/dialog";
-import { OperationProgress } from "./ui/operation-progress";
+} from "../ui/dialog";
+import { OperationProgress } from "../ui/operation-progress";
 
 interface PullCheckinModalProps {
   catalog: CatalogInfo | null;

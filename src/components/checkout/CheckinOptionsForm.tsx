@@ -1,7 +1,7 @@
 import { ArrowUpFromLine, FolderOpen, HardDrive, ShieldCheck } from "lucide-react";
 import type React from "react";
+import { formatBytes } from "../../lib/format";
 import type { CatalogMediaSummary, CheckoutLease, PresetsDiffSummary } from "../../types";
-import { formatBytes } from "../../utils/format";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";

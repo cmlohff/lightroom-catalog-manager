@@ -1,16 +1,14 @@
 import { AlertCircle, History } from "lucide-react";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-import { useCancellableOperation } from "../hooks/useCancellableOperation";
-import { formatIpcError } from "../lib/errors";
-import { api } from "../services/ipc";
-import type { BackupFileMeta, CatalogInfo, RetentionReport } from "../types";
-import { formatBytes } from "../utils/format";
-import { BackupsListTab } from "./BackupsListTab";
-import { QuarantineTab } from "./backups/QuarantineTab";
-import { Alert, AlertDescription } from "./ui/alert";
-import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
+import { useCancellableOperation } from "../../hooks/useCancellableOperation";
+import { formatIpcError } from "../../lib/errors";
+import { formatBytes } from "../../lib/format";
+import { api } from "../../services/ipc";
+import type { BackupFileMeta, CatalogInfo, RetentionReport } from "../../types";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import {
   Dialog,
   DialogContent,
@@ -18,7 +16,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "./ui/dialog";
+} from "../ui/dialog";
 import {
   Sheet,
   SheetContent,
@@ -26,9 +24,11 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-} from "./ui/sheet";
-import { toast } from "./ui/sonner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+} from "../ui/sheet";
+import { toast } from "../ui/sonner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import { BackupsListTab } from "./BackupsListTab";
+import { QuarantineTab } from "./QuarantineTab";
 
 interface BackupsDrawerProps {
   catalog: CatalogInfo | null;
