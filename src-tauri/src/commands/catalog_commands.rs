@@ -77,7 +77,7 @@ pub fn get_settings() -> Result<AppSettings, String> {
 }
 
 #[tauri::command]
-pub fn update_settings(mut settings: AppSettings) -> Result<(), String> {
+pub fn update_settings(app: tauri::AppHandle, mut settings: AppSettings) -> Result<(), String> {
     sanitize_settings(&mut settings);
     tracing::info!(
         scan_root = %settings.scan_root,
@@ -87,9 +87,13 @@ pub fn update_settings(mut settings: AppSettings) -> Result<(), String> {
         machine_name = %settings.machine_name,
         theme_preset = %settings.theme_preset,
         theme_mode = %settings.theme_mode,
+        tray_enabled = settings.tray_enabled,
+        launch_at_login = settings.launch_at_login,
         "Updating application settings"
     );
-    save_settings(&settings)
+    save_settings(&settings)?;
+    crate::core::tray::apply_tray_and_autostart(&app, &settings);
+    Ok(())
 }
 
 pub fn resolve_ui_kit_theme(

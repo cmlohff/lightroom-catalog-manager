@@ -22,7 +22,7 @@ This document is the living architectural reference for **Lightroom Catalog Mana
    - Rewrites `AgLibraryRootFolder` paths between NAS and SSD roots safely inside a `BEGIN IMMEDIATE` transaction with a pre-remap safety backup and pre/post `PRAGMA integrity_check`.
 
 ### Hard Scope Boundary
-- **NG-3 (Still Enforced): No Background Service / Daemon.** The app is strictly on-demand when launched—no system tray daemon, background file watcher, or scheduled unattended sync service.
+- **No Unattended Background Mutations:** The app is on-demand by default (`tray_enabled: false`). When the user explicitly opts into **System Tray Mode** (`core::tray`, `core::tray_watcher`), the 10-second watcher is strictly read-only and **nudge-only**—it sends Windows toast reminders on Lightroom exit or NAS reconnect, never mutating catalogs, leases, or files unattended.
 
 ---
 
@@ -42,7 +42,7 @@ This document is the living architectural reference for **Lightroom Catalog Mana
 
 ## Registered Tauri IPC Command Modules
 
-All 31 IPC endpoints are registered in [src-tauri/src/lib.rs](../src-tauri/src/lib.rs) across 5 command modules (alongside Tauri's `dialog`, `process`, and signed `updater` plugins):
+All 31 IPC endpoints are registered in [src-tauri/src/lib.rs](../src-tauri/src/lib.rs) across 5 command modules (alongside Tauri's `single-instance`, `autostart`, `notification`, `dialog`, `process`, and signed `updater` plugins, plus `core::tray` and `core::tray_watcher` for opt-in tray support):
 - `backup_commands`: snapshots, restore, NAS replication, retention evaluation/pruning, quarantine management.
 - `catalog_commands`: catalog scanning, environment/disk/process checks, settings, native window theme, logs, cancellation.
 - `checkout_commands`: travel bundle prep, check-out, conflict check, check-in, pull check-in, force-release lease.

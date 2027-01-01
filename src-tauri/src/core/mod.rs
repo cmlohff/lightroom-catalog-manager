@@ -12,6 +12,8 @@ pub mod progress;
 pub mod restorer;
 pub mod retention;
 pub mod scanner;
+pub mod tray;
+pub mod tray_watcher;
 
 use std::fs;
 use std::path::{Path, PathBuf};

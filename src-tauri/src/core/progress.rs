@@ -74,8 +74,17 @@ impl OperationRegistry {
     pub fn contains(&self, op_id: &str) -> bool {
         self.flags
             .lock()
-            .map(|map| map.contains_key(op_id))
-            .unwrap_or(false)
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(op_id)
+    }
+
+    /// Returns `true` if any long-running operation is currently active.
+    pub fn has_active(&self) -> bool {
+        !self
+            .flags
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_empty()
     }
 }
 

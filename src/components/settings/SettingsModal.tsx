@@ -22,6 +22,7 @@ import { AppearanceTab } from "./AppearanceTab";
 import { BackupTab, PresetsSettingsTab } from "./BackupTab";
 import { DiagnosticsTab } from "./DiagnosticsTab";
 import { PathsTab, type SettingsFolderField } from "./PathsTab";
+import { TrayTab } from "./TrayTab";
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -141,6 +142,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       travel_ssd_photo_root: "",
       media_transfer_workers: 4,
       check_for_updates_on_startup: true,
+      tray_enabled: false,
+      launch_at_login: false,
+      notify_on_lightroom_exit: true,
+      notify_on_nas_reconnect: true,
     };
     setSettings(next);
     onPreviewTheme?.(next.theme_preset, next.theme_mode);
@@ -190,6 +195,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <TabsTrigger value="presets" className="px-1 text-xs">
                 Global Presets
               </TabsTrigger>
+              <TabsTrigger value="tray" className="px-1 text-xs">
+                Tray
+              </TabsTrigger>
               <TabsTrigger value="appearance" className="px-1 text-xs">
                 Appearance &amp; Logs
               </TabsTrigger>
@@ -218,6 +226,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <TabsContent value="presets" className="mt-0">
               <PresetsSettingsTab settings={settings} onChange={setSettings} />
+            </TabsContent>
+
+            <TabsContent value="tray" className="mt-0">
+              <TrayTab settings={settings} onChange={setSettings} />
             </TabsContent>
 
             <TabsContent value="appearance" className="mt-0 space-y-4">

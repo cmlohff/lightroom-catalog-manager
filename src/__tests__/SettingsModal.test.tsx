@@ -34,6 +34,10 @@ const baseSettings: AppSettings = {
   travel_ssd_photo_root: "",
   media_transfer_workers: 4,
   check_for_updates_on_startup: true,
+  tray_enabled: false,
+  launch_at_login: false,
+  notify_on_lightroom_exit: true,
+  notify_on_nas_reconnect: true,
 };
 
 describe("SettingsModal", () => {
@@ -101,5 +105,42 @@ describe("SettingsModal", () => {
       );
     });
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("gates launch_at_login and notification checkboxes behind tray_enabled in the Tray tab", async () => {
+    render(<SettingsModal settings={baseSettings} onClose={vi.fn()} onSave={vi.fn()} />);
+
+    const trayTab = screen.getByRole("tab", { name: /^Tray$/i });
+    fireEvent.mouseDown(trayTab, { button: 0, ctrlKey: false });
+    fireEvent.click(trayTab);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Enable System Tray Mode/i)).toBeInTheDocument();
+    });
+
+    const trayCheckbox = screen.getByLabelText(/Enable System Tray Mode/i);
+    const autostartCheckbox = screen.getByLabelText(/Start with Windows/i);
+    const lrNotifyCheckbox = screen.getByLabelText(/Notify when Lightroom Classic closes/i);
+
+    expect(autostartCheckbox).toBeDisabled();
+    expect(lrNotifyCheckbox).toBeDisabled();
+
+    fireEvent.click(trayCheckbox);
+    expect(autostartCheckbox).not.toBeDisabled();
+    expect(lrNotifyCheckbox).not.toBeDisabled();
+
+    fireEvent.click(autostartCheckbox);
+    fireEvent.click(screen.getByRole("button", { name: /Save Settings/i }));
+
+    await waitFor(() => {
+      expect(api.updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tray_enabled: true,
+          launch_at_login: true,
+          notify_on_lightroom_exit: true,
+          notify_on_nas_reconnect: true,
+        }),
+      );
+    });
   });
 });

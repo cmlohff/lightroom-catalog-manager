@@ -52,6 +52,10 @@ fn test_settings_serialization_roundtrip() {
         travel_ssd_photo_root: r"E:\Photos".to_string(),
         media_transfer_workers: 6,
         check_for_updates_on_startup: false,
+        tray_enabled: true,
+        launch_at_login: true,
+        notify_on_lightroom_exit: false,
+        notify_on_nas_reconnect: true,
     };
 
     let serialized = serde_json::to_string_pretty(&original).unwrap();

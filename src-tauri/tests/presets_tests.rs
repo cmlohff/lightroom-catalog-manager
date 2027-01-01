@@ -39,6 +39,10 @@ fn make_settings(machine_id: &str, machine_name: &str) -> AppSettings {
         travel_ssd_photo_root: String::new(),
         media_transfer_workers: 4,
         check_for_updates_on_startup: true,
+        tray_enabled: false,
+        launch_at_login: false,
+        notify_on_lightroom_exit: true,
+        notify_on_nas_reconnect: true,
     }
 }
 

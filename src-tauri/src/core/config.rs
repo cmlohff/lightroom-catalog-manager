@@ -72,6 +72,10 @@ pub fn sanitize_settings(settings: &mut AppSettings) -> bool {
         settings.zstd_compression_level = clamped_zstd;
         mutated = true;
     }
+    if !settings.tray_enabled && settings.launch_at_login {
+        settings.launch_at_login = false;
+        mutated = true;
+    }
     mutated
 }
 

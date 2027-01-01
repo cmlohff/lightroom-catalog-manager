@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackupsDrawer } from "./components/backups/BackupsDrawer";
 import type { CatalogActions } from "./components/catalog/CatalogCardActions";
@@ -185,6 +186,44 @@ export function App() {
     checkOnStartup: settings?.check_for_updates_on_startup ?? true,
     operationRunning,
   });
+
+  useEffect(() => {
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+
+    void listen("tray-check-for-updates", async () => {
+      const found = await updater.checkForUpdates(true);
+      if (!active) return;
+      if (found) {
+        setActiveDialog({ type: "update" });
+      } else {
+        toast.info("You are running the latest version.");
+      }
+    })
+      .then((unlisten) => {
+        if (active) unlisteners.push(unlisten);
+        else unlisten();
+      })
+      .catch(() => {});
+
+    void listen("tray-quit-blocked", () => {
+      if (active) {
+        toast.warning(
+          "An operation is currently running. Wait for it to finish or cancel it before quitting.",
+        );
+      }
+    })
+      .then((unlisten) => {
+        if (active) unlisteners.push(unlisten);
+        else unlisten();
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      for (const unlisten of unlisteners) unlisten();
+    };
+  }, [updater.checkForUpdates]);
 
   const catalogActions = useMemo<CatalogActions>(
     () => ({

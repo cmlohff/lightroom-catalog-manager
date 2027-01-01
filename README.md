@@ -30,7 +30,7 @@ Lightroom Classic catalogs are precious, fragile, and awkward to move between a 
 </p>
 
 > [!NOTE]
-> Lightroom Catalog Manager is strictly **on-demand**—it never runs a background daemon, system tray service, or unattended sync watcher. Before modifying any catalog, it verifies that Lightroom Classic is closed and no lock files are active.
+> Lightroom Catalog Manager is **on-demand by default** with zero background footprint. An optional **System Tray Mode** can be enabled in **Settings → Tray** for close-to-tray, Start with Windows, and **nudge-only** notifications when Lightroom closes or your NAS reconnects—it never modifies catalogs or files automatically in the background. Before modifying any catalog, it verifies that Lightroom Classic is closed and no lock files are active.
 
 ## Download & Install (Windows)
 
@@ -57,6 +57,7 @@ Download the latest release from **[GitHub Releases](https://github.com/cmlohff/
 - **Automatic retention** — Prunes older local and NAS archives automatically based on your configured retention limit.
 - **Dark & light themes** — Includes curated themes (`darkroom`, `charcoal`, `antigravity`, and `neutral`) with native window chrome integration.
 - **Verified in-app updates** — Checks GitHub Releases on startup (opt-out in Settings) and verifies cryptographic signatures before installing; never interrupts an active backup or sync operation.
+- **Opt-in System Tray Mode** — Off by default; enable in **Settings → Tray** for single-instance focus, close-to-tray with operation-guarded Quit, optional Start with Windows (minimized), and read-only Windows toast reminders when Lightroom Classic closes or your NAS reconnects with pending work.
 
 ## Workflows at a Glance
 

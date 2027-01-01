@@ -40,6 +40,14 @@ pub fn default_check_for_updates_on_startup() -> bool {
     true
 }
 
+pub fn default_notify_on_lightroom_exit() -> bool {
+    true
+}
+
+pub fn default_notify_on_nas_reconnect() -> bool {
+    true
+}
+
 pub fn clamp_media_transfer_workers(workers: u32) -> u32 {
     workers.clamp(1, 8)
 }
@@ -102,6 +110,14 @@ pub struct AppSettings {
     pub media_transfer_workers: u32,
     #[serde(default = "default_check_for_updates_on_startup")]
     pub check_for_updates_on_startup: bool,
+    #[serde(default)]
+    pub tray_enabled: bool,
+    #[serde(default)]
+    pub launch_at_login: bool,
+    #[serde(default = "default_notify_on_lightroom_exit")]
+    pub notify_on_lightroom_exit: bool,
+    #[serde(default = "default_notify_on_nas_reconnect")]
+    pub notify_on_nas_reconnect: bool,
 }
 
 impl Default for AppSettings {
@@ -124,6 +140,10 @@ impl Default for AppSettings {
             travel_ssd_photo_root: String::new(),
             media_transfer_workers: default_media_transfer_workers(),
             check_for_updates_on_startup: default_check_for_updates_on_startup(),
+            tray_enabled: false,
+            launch_at_login: false,
+            notify_on_lightroom_exit: default_notify_on_lightroom_exit(),
+            notify_on_nas_reconnect: default_notify_on_nas_reconnect(),
         }
     }
 }

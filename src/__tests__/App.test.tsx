@@ -13,6 +13,10 @@ vi.mock("@number-flow/react", () => ({
   default: ({ value }: { value: number }) => <span>{value}</span>,
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+
 vi.mock("@tauri-apps/plugin-updater", () => ({
   check: vi.fn().mockResolvedValue(null),
 }));
@@ -51,6 +55,10 @@ const mockSettings: AppSettings = {
   travel_ssd_photo_root: "E:\\TravelPhotos",
   media_transfer_workers: 4,
   check_for_updates_on_startup: true,
+  tray_enabled: false,
+  launch_at_login: false,
+  notify_on_lightroom_exit: true,
+  notify_on_nas_reconnect: true,
 };
 
 const mockEnv: EnvironmentStatus = {
