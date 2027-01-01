@@ -1,7 +1,7 @@
 {
   "name": "lightroom-catalog-manager",
   "private": true,
-  "version": "1.9.0",
+  "version": "1.10.0",
   "author": "Christopher Lohff",
   "license": "MIT",
   "homepage": "https://github.com/cmlohff/lightroom-catalog-manager#readme",
