@@ -4,6 +4,12 @@
   <p>A fast, on-demand desktop companion for backing up, restoring, and syncing Adobe Lightroom Classic catalogs across machines and NAS storage.</p>
 
   <p>
+    <a href="https://github.com/cmlohff/lightroom-catalog-manager/releases/latest"><img src="https://img.shields.io/github/v/release/cmlohff/lightroom-catalog-manager?label=Release&color=2ea043" alt="Latest Release" /></a>
+    <a href="https://github.com/cmlohff/lightroom-catalog-manager/actions/workflows/frontend-ci.yml"><img src="https://github.com/cmlohff/lightroom-catalog-manager/actions/workflows/frontend-ci.yml/badge.svg" alt="Frontend CI" /></a>
+    <a href="https://github.com/cmlohff/lightroom-catalog-manager/actions/workflows/rust-ci.yml"><img src="https://github.com/cmlohff/lightroom-catalog-manager/actions/workflows/rust-ci.yml/badge.svg" alt="Rust CI" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
+  </p>
+  <p>
     <a href="https://v2.tauri.app/"><img src="https://img.shields.io/badge/Tauri-v2-blue.svg" alt="Tauri v2" /></a>
     <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.80+-orange.svg" alt="Rust 1.80+" /></a>
     <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61dafb.svg" alt="React 19" /></a>
@@ -18,6 +24,20 @@ Lightroom Classic catalogs are precious, fragile, and awkward to move between a 
 > [!NOTE]
 > Lightroom Catalog Manager is strictly **on-demand**—it never runs a background daemon, system tray service, or unattended sync watcher. Before modifying any catalog, it verifies that Lightroom Classic is closed and no lock files are active.
 
+## Download & Install (Windows)
+
+Download the latest release from **[GitHub Releases](https://github.com/cmlohff/lightroom-catalog-manager/releases/latest)**:
+
+- **Windows Installer (Recommended):** `Lightroom Catalog Manager_<version>_x64-setup.exe` — Per-user NSIS installer (no administrator prompt required), creates a Start Menu shortcut, and supports verified in-app auto-updates.
+- **Standalone Executable:** `lightroom-catalog-manager_<version>.exe` — Single-file binary for zero-install use.
+- **Checksums:** Verify your download against `SHA256SUMS.txt` attached to each release:
+  ```powershell
+  Get-FileHash .\Lightroom*.exe -Algorithm SHA256
+  ```
+
+> [!NOTE]
+> **Windows SmartScreen:** Releases are not yet Authenticode-signed, so Windows Defender SmartScreen may display *"Windows protected your PC"* on first launch. Click **More info → Run anyway** after verifying the SHA-256 checksum if desired.
+
 ## Features
 
 - **Lean, verified backups** — Captures your `.lrcat` database, `.lrcat-data` AI/develop data, and local `Lightroom Settings/` while excluding rebuildable `*.lrdata` preview caches (typically 85–95% smaller). Every snapshot checks SQLite integrity, compacts the catalog, compresses with Zstandard, and verifies a BLAKE3 checksum.
@@ -28,6 +48,7 @@ Lightroom Classic catalogs are precious, fragile, and awkward to move between a 
 - **Global presets 3-way sync** — Compare, push, and pull CameraRaw and Lightroom presets across machines with conflict preservation, machine preference backups, and local rollback snapshots.
 - **Automatic retention** — Prunes older local and NAS archives automatically based on your configured retention limit.
 - **Dark & light themes** — Includes curated themes (`darkroom`, `charcoal`, `antigravity`, and `neutral`) with native window chrome integration.
+- **Verified in-app updates** — Checks GitHub Releases on startup (opt-out in Settings) and verifies cryptographic signatures before installing; never interrupts an active backup or sync operation.
 
 ## Workflows at a Glance
 
@@ -83,6 +104,9 @@ You can also use the PowerShell wrapper:
 .\scripts\publish.ps1 -Out "D:\Releases\lightroom-catalog-manager" -Bump patch
 ```
 
-## Architecture & Internals
+## Architecture, Contributing & Security
 
-For developers and contributors looking for the full project layout, on-disk state files, Tauri IPC command modules, and database safety invariants, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Architecture & Internals:** See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the project layout, on-disk state files, Tauri IPC command modules, and database safety invariants.
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and verification gates.
+- **Security & Data Safety:** See [SECURITY.md](SECURITY.md) for vulnerability reporting and catalog backup guidance.
+- **License:** [MIT License](LICENSE) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled font and dependency attributions.

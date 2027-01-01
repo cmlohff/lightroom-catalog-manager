@@ -30,7 +30,7 @@ This document is the living architectural reference for **Lightroom Catalog Mana
 
 | Location | File / Directory | Purpose |
 | :--- | :--- | :--- |
-| `%APPDATA%\LightroomCatalogManager\` | `settings.json` | Persisted `AppSettings` (catalog root, NAS target, photo roots, theme, retention, machine ID) |
+| `%APPDATA%\LightroomCatalogManager\` | `settings.json` | Persisted `AppSettings` (catalog root, NAS target, photo roots, theme, retention, machine ID, startup update check) |
 | `%APPDATA%\LightroomCatalogManager\` | `logs/` | Rotating daily `tracing-appender` logs |
 | `%APPDATA%\LightroomCatalogManager\` | `presets_sync_state.json`, `presets_rollbacks/` | Local 3-way presets sync baseline & pre-pull rollback archives |
 | `<CatalogDir>\Backups\` | `*.tar.zst`, `*.blake3`, `*.lrcat.pre_remap_*` | Local verified catalog snapshots & pre-remap `.lrcat` safety backups (auto-pruned to latest 5) |
@@ -42,7 +42,7 @@ This document is the living architectural reference for **Lightroom Catalog Mana
 
 ## Registered Tauri IPC Command Modules
 
-All 31 IPC endpoints are registered in [src-tauri/src/lib.rs](../src-tauri/src/lib.rs) across 5 command modules:
+All 31 IPC endpoints are registered in [src-tauri/src/lib.rs](../src-tauri/src/lib.rs) across 5 command modules (alongside Tauri's `dialog`, `process`, and signed `updater` plugins):
 - `backup_commands`: snapshots, restore, NAS replication, retention evaluation/pruning, quarantine management.
 - `catalog_commands`: catalog scanning, environment/disk/process checks, settings, native window theme, logs, cancellation.
 - `checkout_commands`: travel bundle prep, check-out, conflict check, check-in, pull check-in, force-release lease.
