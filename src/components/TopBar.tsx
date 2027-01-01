@@ -1,13 +1,4 @@
-import {
-  HardDrive,
-  Layers,
-  Moon,
-  RefreshCw,
-  Server,
-  Settings,
-  ShieldCheck,
-  Sun,
-} from "lucide-react";
+import { HardDrive, Layers, Moon, RefreshCw, Server, Settings, Sun } from "lucide-react";
 import type React from "react";
 import pkg from "../../package.json";
 import type { EnvironmentStatus, PresetsDiffSummary } from "../types";
@@ -134,9 +125,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="mx-auto flex h-full max-w-[2560px] items-center justify-between gap-3">
         {/* Left: Brand & Version */}
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-[var(--ui-radius-btn)] border border-border bg-positive text-positive-foreground">
-            <ShieldCheck className="size-4" strokeWidth={1.75} />
-          </div>
+          <img src="/icon.svg" alt="" aria-hidden="true" className="size-8 shrink-0" />
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="truncate text-sm font-semibold tracking-tight text-foreground md:text-[15px]">
               Lightroom Catalog Manager
