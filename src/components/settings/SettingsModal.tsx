@@ -167,7 +167,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onEscapeKeyDown={(e) => {
           if (saving) e.preventDefault();
         }}
-        className="max-w-xl gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-xl"
+        className="max-w-2xl gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-2xl"
       >
         <DialogHeader className="border-b border-border px-6 py-4 pr-12">
           <div className="flex items-center gap-2.5">
@@ -185,26 +185,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-0">
           <div className="border-b border-border bg-muted/50 px-6 pt-2">
-            <TabsList variant="line" className="h-9 w-full justify-start gap-4 overflow-x-auto">
+            <TabsList variant="line" className="h-9 w-full justify-start gap-5">
               <TabsTrigger value="general" className="px-1 text-xs">
-                General &amp; Paths
+                Paths
               </TabsTrigger>
               <TabsTrigger value="backup" className="px-1 text-xs">
-                Backup &amp; Retention
+                Backup
               </TabsTrigger>
               <TabsTrigger value="presets" className="px-1 text-xs">
-                Global Presets
+                Presets
               </TabsTrigger>
               <TabsTrigger value="tray" className="px-1 text-xs">
                 Tray
               </TabsTrigger>
               <TabsTrigger value="appearance" className="px-1 text-xs">
-                Appearance &amp; Logs
+                Appearance
               </TabsTrigger>
             </TabsList>
           </div>
 
-          <div className="ui-scroll h-[380px] overflow-y-auto px-6 py-5 text-xs">
+          <div className="ui-scroll h-[460px] max-h-[65vh] overflow-y-auto px-6 py-5 text-xs">
             {error && (
               <Alert variant="destructive" className="mb-4">
                 <AlertTriangle className="size-4" strokeWidth={1.75} />

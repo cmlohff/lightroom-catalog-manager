@@ -143,13 +143,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <h1 className="truncate text-sm font-semibold tracking-tight text-foreground md:text-[15px]">
               Lightroom Catalog Manager
             </h1>
-            <Badge
-              variant="secondary"
-              className="hidden shrink-0 font-mono text-[11px] font-medium tabular-nums sm:inline-flex"
-            >
-              v{pkg.version}
-            </Badge>
-            {availableUpdateVersion && onOpenUpdate && (
+            {availableUpdateVersion && onOpenUpdate ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
@@ -167,16 +161,23 @@ export const TopBar: React.FC<TopBarProps> = ({
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" sideOffset={6}>
-                  Version v{availableUpdateVersion} is available. Click to review release notes and
-                  install.
+                  Update available: v{pkg.version} → v{availableUpdateVersion}. Click to review
+                  release notes and install.
                 </TooltipContent>
               </Tooltip>
+            ) : (
+              <Badge
+                variant="secondary"
+                className="hidden shrink-0 font-mono text-[11px] font-medium tabular-nums sm:inline-flex"
+              >
+                v{pkg.version}
+              </Badge>
             )}
           </div>
         </div>
 
         {/* Center/Right: Uniform Environment Status Strip */}
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex shrink-0 items-center gap-1.5">
           {adobeStatus && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -232,7 +233,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <TooltipTrigger asChild>
                 <Badge
                   variant="secondary"
-                  className="hidden h-6 gap-1.5 border border-border px-2.5 text-[11px] font-medium tabular-nums lg:inline-flex"
+                  className="hidden h-6 gap-1.5 border border-border px-2.5 text-[11px] font-medium tabular-nums xl:inline-flex"
                 >
                   <HardDrive className="size-3.5 text-muted-foreground" strokeWidth={1.75} />
                   <span className="text-muted-foreground">{localDriveLabel}</span>
