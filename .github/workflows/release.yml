@@ -67,7 +67,7 @@ jobs:
           releaseName: "Lightroom Catalog Manager v__VERSION__"
           releaseBody: |
             ## Downloads
-            - **Recommended (Installer with auto-updates):** `Lightroom Catalog Manager_*_x64-setup.exe` (per-user NSIS installer, no admin prompt required)
+            - **Recommended (Installer with auto-updates):** `Lightroom.Catalog.Manager_*_x64-setup.exe` (NSIS installer supporting per-user or all-users installation)
             - **Standalone Executable:** `lightroom-catalog-manager_*.exe`
             - **Checksums:** `SHA256SUMS.txt`
 

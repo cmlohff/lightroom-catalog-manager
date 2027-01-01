@@ -28,7 +28,7 @@ Lightroom Classic catalogs are precious, fragile, and awkward to move between a 
 
 Download the latest release from **[GitHub Releases](https://github.com/cmlohff/lightroom-catalog-manager/releases/latest)**:
 
-- **Windows Installer (Recommended):** `Lightroom Catalog Manager_<version>_x64-setup.exe` — Per-user NSIS installer (no administrator prompt required), creates a Start Menu shortcut, and supports verified in-app auto-updates.
+- **Windows Installer (Recommended):** `Lightroom.Catalog.Manager_<version>_x64-setup.exe` — NSIS installer supporting both per-user (no admin prompt) and all-users (`C:\Program Files`) installation, Start Menu shortcut, and verified in-app auto-updates.
 - **Standalone Executable:** `lightroom-catalog-manager_<version>.exe` — Single-file binary for zero-install use.
 - **Checksums:** Verify your download against `SHA256SUMS.txt` attached to each release:
   ```powershell
