@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -56,6 +58,20 @@ jobs:
       - name: Run full verification gate
         run: npm run verify
 
+      - name: Generate release notes
+        id: release_notes
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = if ("${{ github.ref }}".StartsWith("refs/tags/")) { "${{ github.ref_name }}" } else { "v$version" }
+          $notesPath = Join-Path (Get-Location) "release-staging\RELEASE_NOTES.md"
+          node scripts/generate-release-notes.mjs --tag $tag --out $notesPath
+          $body = Get-Content -Path $notesPath -Raw
+          $delimiter = "EOF_$([guid]::NewGuid().ToString('N'))"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "body<<$delimiter" -Encoding UTF8
+          Add-Content -Path $env:GITHUB_OUTPUT -Value $body -NoNewline -Encoding UTF8
+          Add-Content -Path $env:GITHUB_OUTPUT -Value $delimiter -Encoding UTF8
+
       - name: Build NSIS installer & updater artifacts (Draft Release)
         uses: tauri-apps/tauri-action@v0
         env:
@@ -65,13 +81,7 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "v__VERSION__"
-          releaseBody: |
-            ## Downloads
-            - **Recommended (Installer with auto-updates):** `Lightroom.Catalog.Manager_*_x64-setup.exe` (NSIS installer supporting per-user or all-users installation)
-            - **Standalone Executable:** `lightroom-catalog-manager_*.exe`
-            - **Checksums:** `SHA256SUMS.txt`
-
-            > **Note on Windows SmartScreen:** Until code signing is added, Windows Defender SmartScreen may display *"Windows protected your PC"* on first run. Click **More info → Run anyway**, and optionally verify the download against `SHA256SUMS.txt`.
+          releaseBody: ${{ steps.release_notes.outputs.body }}
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
