@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "lightroom-catalog-manager"
-version = "1.10.0"
+version = "1.10.1"
 dependencies = [
  "blake3",
  "chrono",
